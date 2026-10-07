@@ -24,4 +24,11 @@ Write-Host "[2/2] Opening default browser..." -ForegroundColor Green
 Start-Process "http://localhost:4000"
 
 Write-Host "Starting Node.js backend..." -ForegroundColor Yellow
-node server/server.js
+try {
+    node server/server.js
+} finally {
+    Write-Host ""
+    Write-Host "Server process terminated." -ForegroundColor Gray
+    Read-Host "Press Enter to exit..."
+}
+
