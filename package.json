@@ -1,0 +1,24 @@
+{
+  "name": "zyngram",
+  "version": "2.0.0",
+  "description": "Zynora 2.0 — Context-Aware Production RAG Intelligence & Monitoring Platform",
+  "main": "server/server.js",
+  "scripts": {
+    "start": "node server/server.js",
+    "dev": "node server/server.js",
+    "test": "node test_eval.js",
+    "verify": "node verify_all.js",
+    "verify:day12": "node verify_day12.js",
+    "tunnel": "npx --yes cloudflared tunnel --url http://localhost:4000"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "better-sqlite3": "^13.0.3",
+    "cors": "^2.8.6",
+    "express": "^5.2.1",
+    "localtunnel": "^2.0.2"
+  }
+}
