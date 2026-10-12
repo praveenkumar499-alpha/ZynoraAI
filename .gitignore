@@ -1,11 +1,13 @@
 # Dependencies
 node_modules/
-package-lock.json
 
 # Local SQLite databases (created automatically on startup)
 data/*.db
 data/*.db-shm
 data/*.db-wal
+
+# Scratch & temporary test scripts
+scratch/
 
 # Logs & temp files
 *.log

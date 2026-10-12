@@ -1,7 +1,9 @@
+require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
 const os = require('os');
+const fs = require('fs');
 const crypto = require('crypto');
 const {
   db,
@@ -13,6 +15,7 @@ const {
   markVerificationCodeUsed,
   updateUserPassword
 } = require('./db');
+const { sendVerificationEmail } = require('./mailer');
 const { ingestKnowledgeBase, saveDocumentAndChunks } = require('./ingestion');
 const { ragEngine } = require('./ragEngine');
 const {
@@ -92,19 +95,10 @@ function recordAuditLog(actorRole, endpoint, query, grounded, sources, latencyMs
 // ==========================================
 
 /**
- * GET /api/auth/demo-users
- * Returns available Telugu demo accounts for 1-click test/evaluator login
- */
-app.get('/api/auth/demo-users', (req, res) => {
-  const users = db.prepare('SELECT id, username, email, role FROM users').all();
-  res.json({ users });
-});
-
-/**
  * POST /api/auth/send-verification
- * Step 1 of Email Verification: Generates a 6-digit OTP code for Registration or Password Reset
+ * Step 1 of Email Verification: Generates a 6-digit OTP code and dispatches real email via Nodemailer
  */
-app.post('/api/auth/send-verification', (req, res) => {
+app.post('/api/auth/send-verification', async (req, res) => {
   const { email, purpose = 'REGISTER', role = 'USER', adminSecret } = req.body;
 
   if (!email || !validateEmail(email)) {
@@ -145,8 +139,6 @@ app.post('/api/auth/send-verification', (req, res) => {
   try {
     const { code, expiresAt } = createVerificationCode(cleanEmail, cleanPurpose, cleanRole, 15);
 
-    // In production, an email service (SendGrid, AWS SES, or SMTP) sends this code.
-    // For immediate local & evaluator verification, we print to server logs and return devCode in response
     console.log(`\n======================================================`);
     console.log(`  🔐 [ZYNORA AUTH] EMAIL VERIFICATION CODE DISPATCHED`);
     console.log(`  • Destination Email: ${cleanEmail}`);
@@ -156,25 +148,124 @@ app.post('/api/auth/send-verification', (req, res) => {
     console.log(`  • Expires At:        ${expiresAt}`);
     console.log(`======================================================\n`);
 
+    // Dispatch real email to user inbox via Nodemailer
+    const mailResult = await sendVerificationEmail(cleanEmail, code, cleanPurpose);
+
+    if (!mailResult.success) {
+      recordLog({
+        traceId: req.traceId,
+        userId: cleanEmail,
+        action: 'OTP_SEND_FAILED',
+        module: 'AUTH',
+        status: 'ERROR',
+        error: mailResult.error,
+        metadata: { email: cleanEmail, purpose: cleanPurpose },
+        ipAddress: req.ip
+      });
+
+      return res.status(503).json({
+        error: `Unable to dispatch verification email to ${cleanEmail}: ${mailResult.error}`,
+        smtpNotConfigured: true,
+        devFallbackCode: code
+      });
+    }
+
     recordLog({
       traceId: req.traceId,
       userId: cleanEmail,
       action: 'OTP_SENT',
       module: 'AUTH',
       status: 'SUCCESS',
-      metadata: { email: cleanEmail, purpose: cleanPurpose, role: cleanRole },
+      metadata: { email: cleanEmail, purpose: cleanPurpose, role: cleanRole, messageId: mailResult.messageId },
       ipAddress: req.ip
     });
 
     res.json({
       success: true,
-      message: `A 6-digit verification code has been sent to ${cleanEmail}. (Code valid for 15 minutes)`,
-      devCode: code, // Provided for instant developer & evaluator testing
+      message: `A 6-digit verification code has been dispatched to ${cleanEmail}. Please check your inbox (and spam folder). Code valid for 15 minutes.`,
       expiresAt
     });
   } catch (err) {
     res.status(500).json({ error: 'Failed to generate verification code: ' + err.message });
   }
+});
+
+/**
+ * POST /api/auth/save-smtp-config
+ * Updates SMTP credentials in process.env and persists to .env file
+ */
+app.post('/api/auth/save-smtp-config', (req, res) => {
+  const { gmailUser, gmailAppPassword, smtpHost, smtpPort, smtpUser, smtpPass } = req.body;
+  const envPath = path.join(__dirname, '../.env');
+  let envContent = fs.existsSync(envPath) ? fs.readFileSync(envPath, 'utf8') : '';
+
+  if (gmailUser && gmailAppPassword) {
+    const cleanUser = String(gmailUser).trim();
+    const cleanPass = String(gmailAppPassword).trim().replace(/\s+/g, '');
+
+    process.env.GMAIL_USER = cleanUser;
+    process.env.GMAIL_APP_PASSWORD = cleanPass;
+
+    if (envContent.includes('GMAIL_USER=')) {
+      envContent = envContent.replace(/GMAIL_USER=.*/, `GMAIL_USER=${cleanUser}`);
+    } else {
+      envContent += `\nGMAIL_USER=${cleanUser}`;
+    }
+
+    if (envContent.includes('GMAIL_APP_PASSWORD=')) {
+      envContent = envContent.replace(/GMAIL_APP_PASSWORD=.*/, `GMAIL_APP_PASSWORD=${cleanPass}`);
+    } else {
+      envContent += `\nGMAIL_APP_PASSWORD=${cleanPass}`;
+    }
+
+    fs.writeFileSync(envPath, envContent, 'utf8');
+
+    console.log(`[SMTP Config] ✅ Saved Gmail SMTP credentials for ${cleanUser}`);
+
+    return res.json({
+      success: true,
+      message: `Gmail SMTP configuration saved successfully for ${cleanUser}! Real-time email dispatch is now active.`
+    });
+  }
+
+  if (smtpHost && smtpUser && smtpPass) {
+    const cleanHost = String(smtpHost).trim();
+    const cleanPort = String(smtpPort || 587).trim();
+    const cleanUser = String(smtpUser).trim();
+    const cleanPass = String(smtpPass).trim();
+
+    process.env.SMTP_HOST = cleanHost;
+    process.env.SMTP_PORT = cleanPort;
+    process.env.SMTP_USER = cleanUser;
+    process.env.SMTP_PASS = cleanPass;
+
+    if (envContent.includes('SMTP_HOST=')) {
+      envContent = envContent.replace(/#?\s*SMTP_HOST=.*/, `SMTP_HOST=${cleanHost}`);
+    } else {
+      envContent += `\nSMTP_HOST=${cleanHost}`;
+    }
+    if (envContent.includes('SMTP_USER=')) {
+      envContent = envContent.replace(/#?\s*SMTP_USER=.*/, `SMTP_USER=${cleanUser}`);
+    } else {
+      envContent += `\nSMTP_USER=${cleanUser}`;
+    }
+    if (envContent.includes('SMTP_PASS=')) {
+      envContent = envContent.replace(/#?\s*SMTP_PASS=.*/, `SMTP_PASS=${cleanPass}`);
+    } else {
+      envContent += `\nSMTP_PASS=${cleanPass}`;
+    }
+
+    fs.writeFileSync(envPath, envContent, 'utf8');
+
+    console.log(`[SMTP Config] ✅ Saved custom SMTP credentials for ${cleanUser}@${cleanHost}`);
+
+    return res.json({
+      success: true,
+      message: `Custom SMTP configuration saved successfully!`
+    });
+  }
+
+  res.status(400).json({ error: 'Please provide valid Gmail address and 16-character App Password.' });
 });
 
 /**
@@ -379,9 +470,9 @@ app.post('/api/auth/google', (req, res) => {
 
 /**
  * POST /api/auth/forgot-password
- * Step 1 of Password Reset: Checks user and sends 6-digit OTP code
+ * Step 1 of Password Reset: Checks user and dispatches 6-digit OTP code to real email inbox
  */
-app.post('/api/auth/forgot-password', (req, res) => {
+app.post('/api/auth/forgot-password', async (req, res) => {
   const { email } = req.body;
   if (!email || !validateEmail(email)) {
     return res.status(400).json({ error: 'A valid email address is required.' });
@@ -398,12 +489,34 @@ app.post('/api/auth/forgot-password', (req, res) => {
     const { code, expiresAt } = createVerificationCode(cleanEmail, 'RESET_PASSWORD', user.role, 15);
 
     console.log(`\n======================================================`);
-    console.log(`  🔑 [ZYNORA AUTH] PASSWORD RESET OTP GENERATED`);
+    console.log(`  🔑 [ZYNORA AUTH] PASSWORD RESET OTP DISPATCHED`);
     console.log(`  • Account Email:    ${cleanEmail}`);
     console.log(`  • Username:         ${user.username}`);
     console.log(`  • 6-Digit OTP Code: >>> ${code} <<<`);
     console.log(`  • Expires At:       ${expiresAt}`);
     console.log(`======================================================\n`);
+
+    // Dispatch real email via Nodemailer
+    const mailResult = await sendVerificationEmail(cleanEmail, code, 'RESET_PASSWORD');
+
+    if (!mailResult.success) {
+      recordLog({
+        traceId: req.traceId,
+        userId: user.id,
+        action: 'RESET_OTP_SEND_FAILED',
+        module: 'AUTH',
+        status: 'ERROR',
+        error: mailResult.error,
+        metadata: { email: cleanEmail },
+        ipAddress: req.ip
+      });
+
+      return res.status(503).json({
+        error: `Unable to dispatch reset email to ${cleanEmail}: ${mailResult.error}`,
+        smtpNotConfigured: true,
+        devFallbackCode: code
+      });
+    }
 
     recordLog({
       traceId: req.traceId,
@@ -411,14 +524,13 @@ app.post('/api/auth/forgot-password', (req, res) => {
       action: 'RESET_OTP_SENT',
       module: 'AUTH',
       status: 'SUCCESS',
-      metadata: { email: cleanEmail },
+      metadata: { email: cleanEmail, messageId: mailResult.messageId },
       ipAddress: req.ip
     });
 
     res.json({
       success: true,
-      message: `A password reset code has been sent to ${cleanEmail}. (Code valid for 15 minutes)`,
-      devCode: code,
+      message: `A password reset code has been dispatched to ${cleanEmail}. Please check your inbox (and spam folder). Code valid for 15 minutes.`,
       expiresAt
     });
   } catch (err) {
@@ -1401,10 +1513,10 @@ app.get('/api/admin/logs', requireAdmin, (req, res) => {
 // ==========================================
 
 /**
- * GET /api/health
- * Production health check endpoint (Public)
+ * GET /api/health and GET /health
+ * Production health check endpoints for cloud deployment and uptime monitors (Public)
  */
-app.get('/api/health', (req, res) => {
+app.get(['/api/health', '/health'], (req, res) => {
   res.json({
     status: 'UP',
     name: 'Zynora Intelligence System',
@@ -1523,3 +1635,13 @@ server.on('error', (err) => {
     process.exit(1);
   }
 });
+
+// Production 24/7 Stability: Prevent process exits on unexpected runtime errors
+process.on('uncaughtException', (err) => {
+  console.error('[PRODUCTION RECOVERY] Uncaught exception intercepted:', err.message || err);
+});
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[PRODUCTION RECOVERY] Unhandled promise rejection intercepted:', reason);
+});
+

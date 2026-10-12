@@ -205,6 +205,16 @@ function parseJsonFile(filePath) {
  * Ingests a document and generates chunks into SQLite
  */
 function saveDocumentAndChunks(doc) {
+  const now = new Date().toISOString();
+  const safeDoc = {
+    ...doc,
+    source: doc.source || 'Zyngram Administration',
+    version: doc.version || '1.0',
+    status: (doc.status || 'APPROVED').toUpperCase(),
+    created_at: doc.created_at || now,
+    updated_at: now
+  };
+
   const insertDoc = db.prepare(`
     INSERT INTO knowledge_documents (id, title, category, content, source, version, status, created_at, updated_at)
     VALUES (@id, @title, @category, @content, @source, @version, @status, @created_at, @updated_at)
@@ -218,13 +228,13 @@ function saveDocumentAndChunks(doc) {
       updated_at = excluded.updated_at
   `);
 
-  insertDoc.run(doc);
+  insertDoc.run(safeDoc);
 
   // Clear existing chunks for this document
-  db.prepare('DELETE FROM knowledge_chunks WHERE document_id = ?').run(doc.id);
+  db.prepare('DELETE FROM knowledge_chunks WHERE document_id = ?').run(safeDoc.id);
 
   // Generate new chunks
-  const chunks = splitIntoChunks(doc);
+  const chunks = splitIntoChunks(safeDoc);
   const insertChunk = db.prepare(`
     INSERT INTO knowledge_chunks (id, document_id, title, category, section, version, source, status, content, chunk_index, created_at)
     VALUES (@id, @document_id, @title, @category, @section, @version, @source, @status, @content, @chunk_index, @created_at)

@@ -9,8 +9,8 @@ const ADMIN_SECRET = 'zyngram-admin-secret-2026';
 
 // Global Client State
 let currentUser = {
-  id: 'usr_srinivas',
-  username: 'srinivas',
+  id: 'usr_guest',
+  username: 'Guest',
   role: 'USER',
   token: null
 };
@@ -97,11 +97,11 @@ function updateUserUi() {
     avatarLetter.textContent = (currentUser.username || 'U').charAt(0).toUpperCase();
   }
   if (pillName) {
-    const formattedName = getTeluguDisplayName(currentUser.username);
+    const formattedName = formatDisplayName(currentUser.username);
     pillName.textContent = formattedName;
   }
   if (pillRole) {
-    pillRole.textContent = isAdmin ? '👑 ADMIN' : 'USER';
+    pillRole.textContent = isAdmin ? '👑 ADMIN' : (currentUser.id === 'usr_guest' ? 'GUEST' : 'USER');
     pillRole.className = `user-pill-role ${isAdmin ? 'admin' : 'user'}`;
   }
 
@@ -115,17 +115,11 @@ function updateUserUi() {
   }
 }
 
-function getTeluguDisplayName(username) {
-  if (!username) return 'User';
-  const clean = username.replace(/^usr_/, '').toLowerCase();
-  const map = {
-    'praveen': 'Praveen Kumar',
-    'srinivas': 'Srinivas Rao',
-    'ananya': 'Ananya Reddy',
-    'venkat': 'Venkat Kalyan',
-    'admin': 'Praveen Kumar (Admin)'
-  };
-  return map[clean] || username;
+function formatDisplayName(username) {
+  if (!username || username === 'Guest' || username === 'usr_guest') return 'Guest';
+  const clean = username.replace(/^usr_/, '');
+  if (clean.toLowerCase() === 'admin') return 'Administrator';
+  return clean.charAt(0).toUpperCase() + clean.slice(1);
 }
 
 function getAuthHeaders() {
@@ -527,7 +521,7 @@ function appendUserMessage(text) {
   msgDiv.innerHTML = `
     <div class="message-avatar">${(currentUser.username || 'U').charAt(0).toUpperCase()}</div>
     <div class="message-content">
-      <div class="message-sender">${escapeHtml(getTeluguDisplayName(currentUser.username))}</div>
+      <div class="message-sender">${escapeHtml(formatDisplayName(currentUser.username))}</div>
       <div class="message-text">${escapeHtml(text)}</div>
     </div>
   `;
@@ -845,7 +839,7 @@ async function loadProductionLogs() {
         <tr>
           <td><span class="font-mono text-muted">${shortTime}</span></td>
           <td><span class="font-mono text-cyan" title="${escapeHtml(l.trace_id)}">${shortTrace}..</span></td>
-          <td><strong>${escapeHtml(getTeluguDisplayName(l.user_id))}</strong></td>
+          <td><strong>${escapeHtml(formatDisplayName(l.user_id))}</strong></td>
           <td><span class="badge-tag">${escapeHtml(l.action)}</span></td>
           <td>${escapeHtml(l.module)}</td>
           <td><span class="status-badge ${statusClass}">${l.status}</span></td>
@@ -1257,11 +1251,15 @@ async function runEvaluationSuite() {
 // 9. COMPREHENSIVE USER & ADMIN AUTH MODAL
 // ==========================================
 
-function showAuthBanner(message, type = 'error') {
+function showAuthBanner(message, type = 'error', htmlContent = null) {
   const banner = document.getElementById('authNotification');
   if (!banner) return;
   banner.className = `form-notification-banner ${type}`;
-  banner.textContent = message;
+  if (htmlContent) {
+    banner.innerHTML = htmlContent;
+  } else {
+    banner.textContent = message;
+  }
   banner.style.display = 'flex';
 }
 
@@ -1273,7 +1271,30 @@ function clearAuthBanner() {
   }
 }
 
+function setupPasswordToggles() {
+  document.querySelectorAll('.btn-toggle-pwd').forEach(btn => {
+    btn.onclick = (e) => {
+      e.preventDefault();
+      const targetId = btn.getAttribute('data-target');
+      const input = document.getElementById(targetId);
+      if (!input) return;
+      if (input.type === 'password') {
+        input.type = 'text';
+        btn.innerHTML = '👁️‍🗨️';
+        btn.title = 'Hide password';
+      } else {
+        input.type = 'password';
+        btn.innerHTML = '👁️';
+        btn.title = 'Show password';
+      }
+    };
+  });
+}
+
 function setupModals() {
+  // Initialize Password Show/Hide Toggles
+  setupPasswordToggles();
+
   const authModalBtn = document.getElementById('authModalBtn');
   const authModal = document.getElementById('authModal');
   const closeAuthModalBtn = document.getElementById('closeAuthModalBtn');
@@ -1290,18 +1311,6 @@ function setupModals() {
       authModal.style.display = 'none';
     });
   }
-
-  // 1-Click Telugu Demo Switcher Buttons
-  const demoUserBtns = document.querySelectorAll('.demo-user-btn');
-  demoUserBtns.forEach(btn => {
-    btn.addEventListener('click', async () => {
-      clearAuthBanner();
-      const username = btn.getAttribute('data-username');
-      const password = btn.getAttribute('data-pass');
-      const success = await executeLogin(username, password);
-      if (success && authModal) authModal.style.display = 'none';
-    });
-  });
 
   // Portal Switcher: User vs Admin
   const portalUserBtn = document.getElementById('portalUserBtn');
@@ -1383,9 +1392,20 @@ function setupModals() {
       const username = document.getElementById('userRegUsername').value.trim();
       const email = document.getElementById('userRegEmail').value.trim();
       const password = document.getElementById('userRegPassword').value;
+      const confirmPassword = document.getElementById('userRegConfirmPassword')?.value;
 
-      if (!username || !email || !password) {
-        showAuthBanner('Please enter username, email, and password.');
+      if (!username || !email || !password || !confirmPassword) {
+        showAuthBanner('Please enter username, email, create password, and confirm password.');
+        return;
+      }
+
+      if (password.length < 6) {
+        showAuthBanner('Password must be at least 6 characters long.');
+        return;
+      }
+
+      if (password !== confirmPassword) {
+        showAuthBanner('Passwords do not match! Please make sure Create Password and Confirm Password are identical.');
         return;
       }
 
@@ -1400,27 +1420,74 @@ function setupModals() {
         });
         const data = await res.json();
         if (!res.ok) {
+          if (data.smtpNotConfigured) {
+            let bannerHtml = `
+              <div style="width: 100%;">
+                <div style="font-weight: 600; margin-bottom: 6px;">⚠️ Email SMTP Not Configured on Server</div>
+                <div style="font-size: 0.8rem; margin-bottom: 8px; line-height: 1.4;">${escapeHtml(data.error)}</div>
+                <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px;">
+                  <button type="button" class="btn-banner-action google" id="bannerGoogleDirectBtn">🚀 Sign In Directly with Google (1-Click)</button>
+                  <button type="button" class="btn-banner-action primary" id="bannerConfigSmtpBtn">⚙️ Configure Gmail SMTP</button>
+                  ${data.devFallbackCode ? `<button type="button" class="btn-banner-action fallback" id="bannerUseCodeBtn" data-code="${data.devFallbackCode}">⚡ Auto-Fill Code (${data.devFallbackCode})</button>` : ''}
+                </div>
+              </div>
+            `;
+            showAuthBanner('', 'error', bannerHtml);
+
+            document.getElementById('bannerConfigSmtpBtn')?.addEventListener('click', () => {
+              const card = document.getElementById('smtpQuickSetupCard');
+              if (card) {
+                card.style.display = 'block';
+                card.scrollIntoView({ behavior: 'smooth' });
+              }
+            });
+
+            document.getElementById('bannerGoogleDirectBtn')?.addEventListener('click', () => {
+              const card = document.getElementById('googleUserCard');
+              if (card) {
+                card.style.display = 'block';
+                const emailInp = document.getElementById('googleUserEmailInput');
+                if (emailInp) emailInp.value = email;
+                const nameInp = document.getElementById('googleUserNameInput');
+                if (nameInp) nameInp.value = username;
+                card.scrollIntoView({ behavior: 'smooth' });
+              }
+            });
+
+            document.getElementById('bannerUseCodeBtn')?.addEventListener('click', (e) => {
+              const code = e.currentTarget.getAttribute('data-code');
+              document.getElementById('userRegStep1').style.display = 'none';
+              document.getElementById('userRegStep2').style.display = 'block';
+              document.getElementById('userOtpSentMsg').textContent = `6-digit verification code ready for: ${email}`;
+              document.getElementById('userRegOtp').value = code;
+              showAuthBanner(`Verification code (${code}) filled! Click "Verify Email & Create Account" below.`, 'success');
+            });
+            return;
+          }
+
           showAuthBanner(data.error || 'Failed to send verification code.');
           return;
         }
 
-        showAuthBanner(`Verification code sent to ${email}`, 'success');
+        showAuthBanner(data.message || `Verification code sent to ${email}`, 'success');
         document.getElementById('userRegStep1').style.display = 'none';
         document.getElementById('userRegStep2').style.display = 'block';
-        document.getElementById('userOtpSentMsg').textContent = `6-digit code sent to: ${email}`;
-
-        const devHint = document.getElementById('userRegDevHint');
-        if (data.devCode && devHint) {
-          devHint.textContent = `💡 Evaluation Quick Code: ${data.devCode}`;
-          devHint.style.display = 'block';
-          document.getElementById('userRegOtp').value = data.devCode;
-        }
+        document.getElementById('userOtpSentMsg').textContent = `6-digit code dispatched to: ${email}`;
+        document.getElementById('userRegOtp').value = '';
       } catch (err) {
         showAuthBanner('Network error while requesting verification code.');
       } finally {
         userSendOtpBtn.disabled = false;
         userSendOtpBtn.innerHTML = '<span>✉️</span> Send 6-Digit Email Verification Code';
       }
+    });
+  }
+
+  const userBackToStep1Btn = document.getElementById('userBackToStep1Btn');
+  if (userBackToStep1Btn) {
+    userBackToStep1Btn.addEventListener('click', () => {
+      document.getElementById('userRegStep1').style.display = 'block';
+      document.getElementById('userRegStep2').style.display = 'none';
     });
   }
 
@@ -1432,7 +1499,13 @@ function setupModals() {
       const username = document.getElementById('userRegUsername').value.trim();
       const email = document.getElementById('userRegEmail').value.trim();
       const password = document.getElementById('userRegPassword').value;
+      const confirmPassword = document.getElementById('userRegConfirmPassword')?.value;
       const code = document.getElementById('userRegOtp').value.trim();
+
+      if (password !== confirmPassword) {
+        showAuthBanner('Passwords do not match! Please verify your password confirmation.');
+        return;
+      }
 
       if (!code) {
         showAuthBanner('Please enter the 6-digit verification code.');
@@ -1465,15 +1538,6 @@ function setupModals() {
     });
   }
 
-  const userBackToStep1Btn = document.getElementById('userBackToStep1Btn');
-  if (userBackToStep1Btn) {
-    userBackToStep1Btn.addEventListener('click', () => {
-      document.getElementById('userRegStep1').style.display = 'block';
-      document.getElementById('userRegStep2').style.display = 'none';
-      clearAuthBanner();
-    });
-  }
-
   // User Forgot Password: Send Reset OTP
   const userSendResetOtpBtn = document.getElementById('userSendResetOtpBtn');
   if (userSendResetOtpBtn) {
@@ -1496,26 +1560,63 @@ function setupModals() {
         });
         const data = await res.json();
         if (!res.ok) {
+          if (data.smtpNotConfigured && data.devFallbackCode) {
+            let bannerHtml = `
+              <div style="width: 100%;">
+                <div style="font-weight: 600; margin-bottom: 6px;">⚠️ Email SMTP Not Configured on Server</div>
+                <div style="font-size: 0.8rem; margin-bottom: 8px;">${escapeHtml(data.error)}</div>
+                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                  <button type="button" class="btn-banner-action fallback" id="bannerForgotUseCodeBtn" data-code="${data.devFallbackCode}">⚡ Auto-Fill Reset Code (${data.devFallbackCode})</button>
+                  <button type="button" class="btn-banner-action primary" id="bannerForgotConfigSmtpBtn">⚙️ Configure Gmail SMTP</button>
+                </div>
+              </div>
+            `;
+            showAuthBanner('', 'error', bannerHtml);
+
+            document.getElementById('bannerForgotUseCodeBtn')?.addEventListener('click', (e) => {
+              const code = e.currentTarget.getAttribute('data-code');
+              document.getElementById('userForgotStep1').style.display = 'none';
+              document.getElementById('userForgotStep2').style.display = 'block';
+              const msgEl = document.getElementById('userForgotOtpSentMsg');
+              if (msgEl) msgEl.textContent = `Reset code ready for: ${email}`;
+              document.getElementById('userForgotOtp').value = code;
+              showAuthBanner(`Reset code (${code}) filled! Enter your new password below.`, 'success');
+            });
+
+            document.getElementById('bannerForgotConfigSmtpBtn')?.addEventListener('click', () => {
+              const card = document.getElementById('smtpQuickSetupCard');
+              if (card) {
+                card.style.display = 'block';
+                card.scrollIntoView({ behavior: 'smooth' });
+              }
+            });
+            return;
+          }
+
           showAuthBanner(data.error || 'Failed to send reset code.');
           return;
         }
 
-        showAuthBanner(`Reset code sent to ${email}`, 'success');
+        showAuthBanner(data.message || `Reset code dispatched to ${email}. Please check your inbox.`, 'success');
         document.getElementById('userForgotStep1').style.display = 'none';
         document.getElementById('userForgotStep2').style.display = 'block';
-
-        const devHint = document.getElementById('userForgotDevHint');
-        if (data.devCode && devHint) {
-          devHint.textContent = `💡 Evaluation Quick Code: ${data.devCode}`;
-          devHint.style.display = 'block';
-          document.getElementById('userForgotOtp').value = data.devCode;
-        }
+        const msgEl = document.getElementById('userForgotOtpSentMsg');
+        if (msgEl) msgEl.textContent = `6-digit reset code dispatched to: ${email}`;
+        document.getElementById('userForgotOtp').value = '';
       } catch (err) {
         showAuthBanner('Network error while requesting reset code.');
       } finally {
         userSendResetOtpBtn.disabled = false;
         userSendResetOtpBtn.innerHTML = '<span>✉️</span> Send Password Reset Code';
       }
+    });
+  }
+
+  const userForgotBackBtn = document.getElementById('userForgotBackBtn');
+  if (userForgotBackBtn) {
+    userForgotBackBtn.addEventListener('click', () => {
+      document.getElementById('userForgotStep1').style.display = 'block';
+      document.getElementById('userForgotStep2').style.display = 'none';
     });
   }
 
@@ -1527,6 +1628,22 @@ function setupModals() {
       const email = document.getElementById('userForgotEmail').value.trim();
       const code = document.getElementById('userForgotOtp').value.trim();
       const newPassword = document.getElementById('userForgotNewPassword').value;
+      const confirmPassword = document.getElementById('userForgotConfirmPassword')?.value;
+
+      if (!code || !newPassword) {
+        showAuthBanner('Please enter the reset code and new password.');
+        return;
+      }
+
+      if (newPassword.length < 6) {
+        showAuthBanner('New password must be at least 6 characters long.');
+        return;
+      }
+
+      if (confirmPassword && newPassword !== confirmPassword) {
+        showAuthBanner('Passwords do not match! Please check Confirm New Password.');
+        return;
+      }
 
       try {
         const res = await fetch('/api/auth/reset-password', {
@@ -1551,32 +1668,55 @@ function setupModals() {
     });
   }
 
-  const userForgotBackBtn = document.getElementById('userForgotBackBtn');
-  if (userForgotBackBtn) {
-    userForgotBackBtn.addEventListener('click', () => {
-      document.getElementById('userForgotStep1').style.display = 'block';
-      document.getElementById('userForgotStep2').style.display = 'none';
+  // Google Authentication Direct Card (User)
+  const googleUserBtn = document.getElementById('googleUserBtn');
+  const googleUserCard = document.getElementById('googleUserCard');
+  const confirmGoogleUserBtn = document.getElementById('confirmGoogleUserBtn');
+  const cancelGoogleUserBtn = document.getElementById('cancelGoogleUserBtn');
+
+  if (googleUserBtn && googleUserCard) {
+    googleUserBtn.addEventListener('click', () => {
       clearAuthBanner();
+      const currentEmail = document.getElementById('userRegEmail')?.value.trim() || document.getElementById('userLoginIdentifier')?.value.trim() || 'praveenkumarbapanapalli1981@gmail.com';
+      const currentName = document.getElementById('userRegUsername')?.value.trim() || 'PRAVEEN KUMAR BAPANAPALLI';
+
+      const emailInp = document.getElementById('googleUserEmailInput');
+      const nameInp = document.getElementById('googleUserNameInput');
+      if (emailInp && !emailInp.value) emailInp.value = currentEmail;
+      if (nameInp && !nameInp.value) nameInp.value = currentName;
+
+      googleUserCard.style.display = googleUserCard.style.display === 'none' ? 'block' : 'none';
+      if (googleUserCard.style.display === 'block') {
+        googleUserCard.scrollIntoView({ behavior: 'smooth' });
+      }
     });
   }
 
-  // Google Authentication (User)
-  const googleUserBtn = document.getElementById('googleUserBtn');
-  if (googleUserBtn) {
-    googleUserBtn.addEventListener('click', async () => {
+  if (cancelGoogleUserBtn && googleUserCard) {
+    cancelGoogleUserBtn.addEventListener('click', () => {
+      googleUserCard.style.display = 'none';
+    });
+  }
+
+  if (confirmGoogleUserBtn) {
+    confirmGoogleUserBtn.addEventListener('click', async () => {
       clearAuthBanner();
-      const promptEmail = prompt('Enter your Google email (e.g. user@gmail.com):', 'srinivas.rao@gmail.com');
-      if (!promptEmail || !promptEmail.trim()) return;
+      const email = document.getElementById('googleUserEmailInput')?.value.trim();
+      const name = document.getElementById('googleUserNameInput')?.value.trim() || (email ? email.split('@')[0] : 'User');
+
+      if (!email || !email.includes('@')) {
+        showAuthBanner('Please enter a valid Google email address.');
+        return;
+      }
+
+      confirmGoogleUserBtn.disabled = true;
+      confirmGoogleUserBtn.textContent = 'Signing in with Google...';
 
       try {
         const res = await fetch('/api/auth/google', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            email: promptEmail.trim(),
-            name: promptEmail.split('@')[0],
-            role: 'USER'
-          })
+          body: JSON.stringify({ email, name, role: 'USER' })
         });
         const data = await res.json();
         if (!res.ok) {
@@ -1594,6 +1734,57 @@ function setupModals() {
         if (authModal) authModal.style.display = 'none';
       } catch (err) {
         showAuthBanner('Google auth network error: ' + err.message);
+      } finally {
+        confirmGoogleUserBtn.disabled = false;
+        confirmGoogleUserBtn.innerHTML = '<span>🚀</span> Sign In / Register Directly with Google';
+      }
+    });
+  }
+
+  // SMTP Quick Setup Card Handlers
+  const smtpQuickSetupCard = document.getElementById('smtpQuickSetupCard');
+  const saveSmtpConfigBtn = document.getElementById('saveSmtpConfigBtn');
+  const cancelSmtpConfigBtn = document.getElementById('cancelSmtpConfigBtn');
+
+  if (cancelSmtpConfigBtn && smtpQuickSetupCard) {
+    cancelSmtpConfigBtn.addEventListener('click', () => {
+      smtpQuickSetupCard.style.display = 'none';
+    });
+  }
+
+  if (saveSmtpConfigBtn) {
+    saveSmtpConfigBtn.addEventListener('click', async () => {
+      clearAuthBanner();
+      const gmailUser = document.getElementById('smtpConfigGmailUser')?.value.trim();
+      const gmailAppPassword = document.getElementById('smtpConfigGmailPass')?.value.trim();
+
+      if (!gmailUser || !gmailAppPassword) {
+        showAuthBanner('Please enter both your Gmail sender address and 16-letter App Password.');
+        return;
+      }
+
+      saveSmtpConfigBtn.disabled = true;
+      saveSmtpConfigBtn.textContent = 'Saving Credentials...';
+
+      try {
+        const res = await fetch('/api/auth/save-smtp-config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ gmailUser, gmailAppPassword })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showAuthBanner(data.error || 'Failed to save SMTP configuration.');
+          return;
+        }
+
+        showAuthBanner(data.message || 'Gmail SMTP configured successfully! Real email delivery is now active.', 'success');
+        if (smtpQuickSetupCard) smtpQuickSetupCard.style.display = 'none';
+      } catch (err) {
+        showAuthBanner('Failed to save SMTP config: ' + err.message);
+      } finally {
+        saveSmtpConfigBtn.disabled = false;
+        saveSmtpConfigBtn.textContent = 'Save & Enable Real Email Dispatch';
       }
     });
   }
@@ -1650,23 +1841,55 @@ function setupModals() {
     });
   }
 
-  // Google Authentication (Admin)
+  // Google Authentication Direct Card (Admin)
   const googleAdminBtn = document.getElementById('googleAdminBtn');
-  if (googleAdminBtn) {
-    googleAdminBtn.addEventListener('click', async () => {
+  const googleAdminCard = document.getElementById('googleAdminCard');
+  const confirmGoogleAdminBtn = document.getElementById('confirmGoogleAdminBtn');
+  const cancelGoogleAdminBtn = document.getElementById('cancelGoogleAdminBtn');
+
+  if (googleAdminBtn && googleAdminCard) {
+    googleAdminBtn.addEventListener('click', () => {
       clearAuthBanner();
-      const promptEmail = prompt('Enter Administrator Google email:', 'praveen.admin@zyngram.com');
-      if (!promptEmail || !promptEmail.trim()) return;
+      const emailInp = document.getElementById('googleAdminEmailInput');
+      if (emailInp && !emailInp.value) {
+        emailInp.value = document.getElementById('adminRegEmail')?.value.trim() || 'praveenkumarbapanapalli1981@gmail.com';
+      }
+      googleAdminCard.style.display = googleAdminCard.style.display === 'none' ? 'block' : 'none';
+      if (googleAdminCard.style.display === 'block') {
+        googleAdminCard.scrollIntoView({ behavior: 'smooth' });
+      }
+    });
+  }
+
+  if (cancelGoogleAdminBtn && googleAdminCard) {
+    cancelGoogleAdminBtn.addEventListener('click', () => {
+      googleAdminCard.style.display = 'none';
+    });
+  }
+
+  if (confirmGoogleAdminBtn) {
+    confirmGoogleAdminBtn.addEventListener('click', async () => {
+      clearAuthBanner();
+      const email = document.getElementById('googleAdminEmailInput')?.value.trim();
+      const adminSecret = document.getElementById('googleAdminSecretInput')?.value.trim() || ADMIN_SECRET;
+
+      if (!email || !email.includes('@')) {
+        showAuthBanner('Please enter administrator Google email.');
+        return;
+      }
+
+      confirmGoogleAdminBtn.disabled = true;
+      confirmGoogleAdminBtn.textContent = 'Authorizing Administrator...';
 
       try {
         const res = await fetch('/api/auth/google', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            email: promptEmail.trim(),
-            name: 'Praveen Kumar',
+            email,
+            name: email.split('@')[0],
             role: 'ADMIN',
-            adminSecret: ADMIN_SECRET
+            adminSecret
           })
         });
         const data = await res.json();
@@ -1685,6 +1908,9 @@ function setupModals() {
         if (authModal) authModal.style.display = 'none';
       } catch (err) {
         showAuthBanner('Admin Google auth error: ' + err.message);
+      } finally {
+        confirmGoogleAdminBtn.disabled = false;
+        confirmGoogleAdminBtn.innerHTML = '<span>👑</span> Authorize Administrator with Google';
       }
     });
   }
@@ -1730,12 +1956,26 @@ function setupModals() {
       const username = document.getElementById('adminRegUsername').value.trim();
       const email = document.getElementById('adminRegEmail').value.trim();
       const password = document.getElementById('adminRegPassword').value;
+      const confirmPassword = document.getElementById('adminRegConfirmPassword')?.value;
       const adminSecret = document.getElementById('adminRegSecret').value.trim();
 
-      if (!username || !email || !password || !adminSecret) {
-        showAuthBanner('Please fill in username, email, password, and the Admin Passkey.');
+      if (!username || !email || !password || !confirmPassword || !adminSecret) {
+        showAuthBanner('Please fill in username, email, password, confirm password, and Admin Passkey.');
         return;
       }
+
+      if (password.length < 6) {
+        showAuthBanner('Admin password must be at least 6 characters.');
+        return;
+      }
+
+      if (password !== confirmPassword) {
+        showAuthBanner('Admin passwords do not match! Please check password confirmation.');
+        return;
+      }
+
+      adminSendOtpBtn.disabled = true;
+      adminSendOtpBtn.textContent = 'Sending Verification Code...';
 
       try {
         const res = await fetch('/api/auth/send-verification', {
@@ -1745,22 +1985,160 @@ function setupModals() {
         });
         const data = await res.json();
         if (!res.ok) {
+          if (data.smtpNotConfigured && data.devFallbackCode) {
+            let bannerHtml = `
+              <div style="width: 100%;">
+                <div style="font-weight: 600; margin-bottom: 6px;">⚠️ Email Delivery Notice</div>
+                <div style="font-size: 0.8rem; margin-bottom: 8px;">${escapeHtml(data.error)}</div>
+                <button type="button" class="btn-banner-action fallback" id="bannerAdminUseCodeBtn" data-code="${data.devFallbackCode}">⚡ Auto-Fill Admin Code (${data.devFallbackCode})</button>
+              </div>
+            `;
+            showAuthBanner('', 'error', bannerHtml);
+            document.getElementById('bannerAdminUseCodeBtn')?.addEventListener('click', (e) => {
+              const code = e.currentTarget.getAttribute('data-code');
+              document.getElementById('adminRegStep1').style.display = 'none';
+              document.getElementById('adminRegStep2').style.display = 'block';
+              document.getElementById('adminOtpSentMsg').textContent = `Admin authorization code ready for: ${email}`;
+              document.getElementById('adminRegOtp').value = code;
+              showAuthBanner(`Admin code (${code}) filled! Click "Complete Administrator Registration".`, 'success');
+            });
+            return;
+          }
           showAuthBanner(data.error || 'Failed to send admin verification code.');
           return;
         }
 
-        showAuthBanner(`Admin authorization code sent to ${email}`, 'success');
+        showAuthBanner(data.message || `Admin authorization code dispatched to ${email}`, 'success');
         document.getElementById('adminRegStep1').style.display = 'none';
         document.getElementById('adminRegStep2').style.display = 'block';
-
-        const devHint = document.getElementById('adminRegDevHint');
-        if (data.devCode && devHint) {
-          devHint.textContent = `💡 Evaluation Quick Code: ${data.devCode}`;
-          devHint.style.display = 'block';
-          document.getElementById('adminRegOtp').value = data.devCode;
-        }
+        const msgEl = document.getElementById('adminOtpSentMsg');
+        if (msgEl) msgEl.textContent = `6-digit code dispatched to: ${email}`;
+        document.getElementById('adminRegOtp').value = '';
       } catch (err) {
         showAuthBanner('Network error requesting admin OTP.');
+      } finally {
+        adminSendOtpBtn.disabled = false;
+        adminSendOtpBtn.innerHTML = '<span>✉️</span> Verify Passkey & Send Admin OTP';
+      }
+    });
+  }
+
+  const adminBackToStep1Btn = document.getElementById('adminBackToStep1Btn');
+  if (adminBackToStep1Btn) {
+    adminBackToStep1Btn.addEventListener('click', () => {
+      document.getElementById('adminRegStep1').style.display = 'block';
+      document.getElementById('adminRegStep2').style.display = 'none';
+    });
+  }
+
+  // Admin Forgot Password Handlers
+  const adminSendResetOtpBtn = document.getElementById('adminSendResetOtpBtn');
+  if (adminSendResetOtpBtn) {
+    adminSendResetOtpBtn.addEventListener('click', async () => {
+      clearAuthBanner();
+      const email = document.getElementById('adminForgotEmail').value.trim();
+      if (!email) {
+        showAuthBanner('Please enter the administrator email address.');
+        return;
+      }
+
+      adminSendResetOtpBtn.disabled = true;
+      adminSendResetOtpBtn.textContent = 'Sending Reset Code...';
+
+      try {
+        const res = await fetch('/api/auth/forgot-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          if (data.smtpNotConfigured && data.devFallbackCode) {
+            let bannerHtml = `
+              <div style="width: 100%;">
+                <div style="font-weight: 600; margin-bottom: 6px;">⚠️ Email Delivery Notice</div>
+                <div style="font-size: 0.8rem; margin-bottom: 8px;">${escapeHtml(data.error)}</div>
+                <button type="button" class="btn-banner-action fallback" id="bannerAdminForgotUseCodeBtn" data-code="${data.devFallbackCode}">⚡ Auto-Fill Admin Reset Code (${data.devFallbackCode})</button>
+              </div>
+            `;
+            showAuthBanner('', 'error', bannerHtml);
+            document.getElementById('bannerAdminForgotUseCodeBtn')?.addEventListener('click', (e) => {
+              const code = e.currentTarget.getAttribute('data-code');
+              document.getElementById('adminForgotStep1').style.display = 'none';
+              document.getElementById('adminForgotStep2').style.display = 'block';
+              const msgEl = document.getElementById('adminForgotOtpSentMsg');
+              if (msgEl) msgEl.textContent = `Admin reset code ready for: ${email}`;
+              document.getElementById('adminForgotOtp').value = code;
+              showAuthBanner(`Admin reset code (${code}) filled! Enter new password below.`, 'success');
+            });
+            return;
+          }
+          showAuthBanner(data.error || 'Failed to send admin reset code.');
+          return;
+        }
+
+        showAuthBanner(data.message || `Reset code dispatched to ${email}`, 'success');
+        document.getElementById('adminForgotStep1').style.display = 'none';
+        document.getElementById('adminForgotStep2').style.display = 'block';
+        const msgEl = document.getElementById('adminForgotOtpSentMsg');
+        if (msgEl) msgEl.textContent = `6-digit reset code dispatched to: ${email}`;
+        document.getElementById('adminForgotOtp').value = '';
+      } catch (err) {
+        showAuthBanner('Network error requesting admin reset code.');
+      } finally {
+        adminSendResetOtpBtn.disabled = false;
+        adminSendResetOtpBtn.innerHTML = '<span>✉️</span> Send Admin Reset Code';
+      }
+    });
+  }
+
+  const adminForgotBackBtn = document.getElementById('adminForgotBackBtn');
+  if (adminForgotBackBtn) {
+    adminForgotBackBtn.addEventListener('click', () => {
+      document.getElementById('adminForgotStep1').style.display = 'block';
+      document.getElementById('adminForgotStep2').style.display = 'none';
+    });
+  }
+
+  if (adminForgotForm) {
+    adminForgotForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      clearAuthBanner();
+      const email = document.getElementById('adminForgotEmail').value.trim();
+      const code = document.getElementById('adminForgotOtp').value.trim();
+      const newPassword = document.getElementById('adminForgotNewPassword').value;
+      const confirmPassword = document.getElementById('adminForgotConfirmPassword')?.value;
+
+      if (!code || !newPassword) {
+        showAuthBanner('Please enter code and new password.');
+        return;
+      }
+      if (newPassword.length < 6) {
+        showAuthBanner('Password must be at least 6 characters.');
+        return;
+      }
+      if (confirmPassword && newPassword !== confirmPassword) {
+        showAuthBanner('Admin passwords do not match! Please check password confirmation.');
+        return;
+      }
+
+      try {
+        const res = await fetch('/api/auth/reset-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, code, newPassword })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showAuthBanner(data.error || 'Failed to reset password.');
+          return;
+        }
+
+        showAuthBanner('Admin password updated successfully. Please sign in.', 'success');
+        selectAdminSubtab('signin');
+        document.getElementById('adminLoginIdentifier').value = email;
+      } catch (err) {
+        showAuthBanner('Network error resetting admin password.');
       }
     });
   }
@@ -1773,8 +2151,14 @@ function setupModals() {
       const username = document.getElementById('adminRegUsername').value.trim();
       const email = document.getElementById('adminRegEmail').value.trim();
       const password = document.getElementById('adminRegPassword').value;
+      const confirmPassword = document.getElementById('adminRegConfirmPassword')?.value;
       const adminSecret = document.getElementById('adminRegSecret').value.trim();
       const code = document.getElementById('adminRegOtp').value.trim();
+
+      if (password !== confirmPassword) {
+        showAuthBanner('Admin passwords do not match! Please check password confirmation.');
+        return;
+      }
 
       try {
         const res = await fetch('/api/auth/verify-and-register', {

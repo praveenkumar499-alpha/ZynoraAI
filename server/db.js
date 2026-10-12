@@ -175,17 +175,25 @@ function seedDefaultUsers() {
     VALUES (?, ?, ?, ?, ?, ?, ?, 1)
   `);
 
-  const demoUsers = [
-    { id: 'usr_praveen', username: 'praveen', email: 'praveen@zyngram.com', pass: 'admin2026', role: 'ADMIN' },
-    { id: 'usr_srinivas', username: 'srinivas', email: 'srinivas@zyngram.com', pass: 'password123', role: 'USER' },
-    { id: 'usr_ananya', username: 'ananya', email: 'ananya@zyngram.com', pass: 'password123', role: 'USER' },
-    { id: 'usr_venkat', username: 'venkat', email: 'venkat@zyngram.com', pass: 'password123', role: 'USER' }
-  ];
+  // Only seed the primary administrator if not present; no preset demo accounts
+  const defaultAdmin = {
+    id: 'usr_admin',
+    username: 'admin',
+    email: 'admin@zyngram.com',
+    pass: 'admin2026',
+    role: 'ADMIN'
+  };
 
   const now = new Date().toISOString();
-  for (const u of demoUsers) {
-    const { hash, salt } = hashPassword(u.pass);
-    insertUser.run(u.id, u.username, u.email, hash, salt, u.role, now);
+  const { hash, salt } = hashPassword(defaultAdmin.pass);
+  insertUser.run(defaultAdmin.id, defaultAdmin.username, defaultAdmin.email, hash, salt, defaultAdmin.role, now);
+
+  // Clean up any historical preset demo accounts
+  try {
+    db.prepare("DELETE FROM users WHERE username IN ('srinivas', 'ananya', 'venkat', 'alice', 'bob')").run();
+    db.prepare("DELETE FROM users WHERE username LIKE 'kalyan_%'").run();
+  } catch (err) {
+    // Ignore cleanup error if already removed
   }
 }
 
