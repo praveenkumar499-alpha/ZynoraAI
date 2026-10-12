@@ -119,10 +119,11 @@ Your app is built as a **Progressive Web App (PWA)**:
 
 | Role | Access Scope | Interface Experience |
 |---|---|---|
-| **USER** | Chat Assistant, Conversations | **Clean, minimal ChatGPT-style Chatbot**. Technical metrics, BM25 scores, and internal traces are strictly hidden. |
-| **ADMIN** | Full Control Center | Access to Knowledge Admin (CRUD & Upload), Monitoring Dashboard, Production Logs, 15-Q Benchmark, and Inspector. |
+| **USER** | Clean Conversational Chatbot, Conversation Sessions | **Minimal, distraction-free Chatbot**. Technical metrics, BM25 scores, and internal traces are strictly hidden. Register via 1-Click Google or Email Verification. |
+| **ADMIN** | Full Administrator Center | Access to Knowledge Base Management (CRUD & Upload), Monitoring Observability Dashboard, Production Logs & Trace Tracking, 15-Q Benchmark, and Pipeline Inspector. |
 
-### Credentials
-- **Admin Passkey**: `zyngram-admin-secret-2026`
-- **Demo Admin**: `praveen` / `admin2026`
-- **Demo Users**: `srinivas`, `ananya`, `venkat` / `password123`
+### Access & Security Credentials
+- **Master Admin Security Key**: `zyngram-admin-secret-2026`
+- **Administrator Email**: `praveenkumarbapanapalli1981@gmail.com`
+- **Real Email Verification**: Enter your Gmail address and [Google App Password](https://myaccount.google.com/apppasswords) in `.env` or directly in the in-modal SMTP configuration card.
+
