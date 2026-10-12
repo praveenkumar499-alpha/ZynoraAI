@@ -7,7 +7,7 @@ This guide details how to **push your project to GitHub** and keep it running **
 ## 📌 Part 1: Push Project to GitHub
 
 Your repository is connected to:
-`https://github.com/praveenkumar499-alpha/Mr.Zyngram.git`
+`https://github.com/praveenkumar499-alpha/ZynoraAI.git`
 
 To push all your latest changes:
 
@@ -38,7 +38,7 @@ Render provides free automated deployments straight from your GitHub repository.
 #### Step 1: Create Web Service on Render
 1. Go to [https://render.com](https://render.com) and sign up / log in with your GitHub account.
 2. Click **New +** → **Web Service**.
-3. Select your repository: `praveenkumar499-alpha/Mr.Zyngram`.
+3. Select your repository: `praveenkumar499-alpha/ZynoraAI`.
 4. Configure service settings:
    - **Name**: `zyngram-zynora`
    - **Region**: Singapore / Frankfurt / Oregon (choose closest)
@@ -89,7 +89,7 @@ If deploying to an Ubuntu VPS:
 
 ```bash
 # 1. Clone repository
-git clone https://github.com/praveenkumar499-alpha/Mr.Zyngram.git
+git clone https://github.com/praveenkumar499-alpha/ZynoraAI.git
 cd Mr.Zyngram
 
 # 2. Install dependencies & PM2 process manager
