@@ -88,6 +88,10 @@ function updateUserUi() {
   const avatarLetter = document.getElementById('userAvatarLetter');
   const pillName = document.getElementById('userPillName');
   const pillRole = document.getElementById('userPillRole');
+  const isAdmin = currentUser.role === 'ADMIN';
+
+  // Toggle admin state on body for strict UI isolation
+  document.body.classList.toggle('is-admin', isAdmin);
 
   if (avatarLetter) {
     avatarLetter.textContent = (currentUser.username || 'U').charAt(0).toUpperCase();
@@ -97,8 +101,17 @@ function updateUserUi() {
     pillName.textContent = formattedName;
   }
   if (pillRole) {
-    pillRole.textContent = currentUser.role || 'USER';
-    pillRole.className = `user-pill-role ${currentUser.role === 'ADMIN' ? 'admin' : 'user'}`;
+    pillRole.textContent = isAdmin ? '👑 ADMIN' : 'USER';
+    pillRole.className = `user-pill-role ${isAdmin ? 'admin' : 'user'}`;
+  }
+
+  // If regular user, ensure view is strictly on the clean Chat Assistant
+  if (!isAdmin) {
+    const activeTab = document.querySelector('.nav-tab.active');
+    if (activeTab && activeTab.getAttribute('data-tab') !== 'chat-view') {
+      const chatTab = document.querySelector('.nav-tab[data-tab="chat-view"]');
+      if (chatTab) chatTab.click();
+    }
   }
 }
 
@@ -604,16 +617,18 @@ function appendAssistantMessage(data) {
       ${spellNoticeHtml}
       ${contextNoticeHtml}
       <div class="message-text">${formatMessageText(data.answer)}</div>
-      <div class="message-meta">
-        <span class="meta-badge ${isGrounded ? 'grounded' : 'ungrounded'}">
-          ${isGrounded ? '✓ Grounded' : '✗ Canonical Refusal'}
-        </span>
-        <span class="meta-badge ${confidenceClass}">
-          Confidence: ${confidence}
-        </span>
-        ${latency ? `<span class="meta-badge latency-badge">⚡ ${latency}</span>` : ''}
-        ${traceId ? `<span class="meta-badge trace-pill" title="Trace ID: ${escapeHtml(data.meta?.traceId || '')}">ID: ${traceId}</span>` : ''}
-      </div>
+      ${currentUser.role === 'ADMIN' ? `
+        <div class="message-meta">
+          <span class="meta-badge ${isGrounded ? 'grounded' : 'ungrounded'}">
+            ${isGrounded ? '✓ Grounded' : '✗ Canonical Refusal'}
+          </span>
+          <span class="meta-badge ${confidenceClass}">
+            Confidence: ${confidence}
+          </span>
+          ${latency ? `<span class="meta-badge latency-badge">⚡ ${latency}</span>` : ''}
+          ${traceId ? `<span class="meta-badge trace-pill" title="Trace ID: ${escapeHtml(data.meta?.traceId || '')}">ID: ${traceId}</span>` : ''}
+        </div>
+      ` : ''}
       ${sourcesHtml}
     </div>
   `;
@@ -916,12 +931,25 @@ function setupAdminAndEval() {
   const closeAddDocModalBtn = document.getElementById('closeAddDocModalBtn');
   const addDocForm = document.getElementById('addDocForm');
 
+  const uploadDocModalBtn = document.getElementById('uploadDocModalBtn');
+  const uploadDocModal = document.getElementById('uploadDocModal');
+  const closeUploadDocModalBtn = document.getElementById('closeUploadDocModalBtn');
+  const uploadDocForm = document.getElementById('uploadDocForm');
+  const uploadDocFileInput = document.getElementById('uploadDocFileInput');
+  const uploadDocPreview = document.getElementById('uploadDocPreview');
+  const submitUploadDocBtn = document.getElementById('submitUploadDocBtn');
+
+  const editDocModal = document.getElementById('editDocModal');
+  const closeEditDocModalBtn = document.getElementById('closeEditDocModalBtn');
+  const editDocForm = document.getElementById('editDocForm');
+
+  // Re-Index Button
   if (reindexBtn) {
     reindexBtn.addEventListener('click', async () => {
       try {
         const res = await fetch('/api/admin/reindex', { method: 'POST', headers: getAuthHeaders() });
         const data = await res.json();
-        alert(data.message || 'Re-indexed!');
+        alert(data.message || 'Knowledge Base re-indexed successfully!');
         loadAdminDocuments();
       } catch (err) {
         alert('Re-indexing failed: ' + err.message);
@@ -929,6 +957,7 @@ function setupAdminAndEval() {
     });
   }
 
+  // Add Document Modal
   if (addDocModalBtn && addDocModal) {
     addDocModalBtn.addEventListener('click', () => {
       addDocModal.style.display = 'flex';
@@ -970,6 +999,113 @@ function setupAdminAndEval() {
     });
   }
 
+  // Upload Document File Modal (.md, .txt, .json)
+  if (uploadDocModalBtn && uploadDocModal) {
+    uploadDocModalBtn.addEventListener('click', () => {
+      uploadDocModal.style.display = 'flex';
+    });
+  }
+
+  if (closeUploadDocModalBtn && uploadDocModal) {
+    closeUploadDocModalBtn.addEventListener('click', () => {
+      uploadDocModal.style.display = 'none';
+    });
+  }
+
+  let selectedFileContent = '';
+  let selectedFileName = '';
+
+  if (uploadDocFileInput) {
+    uploadDocFileInput.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      selectedFileName = file.name;
+      const reader = new FileReader();
+      reader.onload = (evt) => {
+        selectedFileContent = evt.target.result;
+        if (uploadDocPreview) {
+          uploadDocPreview.value = selectedFileContent.slice(0, 1000) + (selectedFileContent.length > 1000 ? '\n...[truncated preview]' : '');
+        }
+        if (submitUploadDocBtn) submitUploadDocBtn.disabled = false;
+      };
+      reader.readAsText(file);
+    });
+  }
+
+  if (uploadDocForm) {
+    uploadDocForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!selectedFileContent) {
+        alert('Please select a valid file first.');
+        return;
+      }
+      const category = document.getElementById('uploadDocCategory').value.trim();
+
+      try {
+        const res = await fetch('/api/admin/upload-document', {
+          method: 'POST',
+          headers: getAuthHeaders(),
+          body: JSON.stringify({
+            fileName: selectedFileName,
+            fileContent: selectedFileContent,
+            category: category || undefined
+          })
+        });
+        const data = await res.json();
+        if (res.ok) {
+          alert(data.message || 'File ingested successfully!');
+          uploadDocModal.style.display = 'none';
+          uploadDocForm.reset();
+          if (uploadDocPreview) uploadDocPreview.value = '';
+          if (submitUploadDocBtn) submitUploadDocBtn.disabled = true;
+          loadAdminDocuments();
+        } else {
+          alert(data.error || 'Failed to ingest file.');
+        }
+      } catch (err) {
+        alert('File upload error: ' + err.message);
+      }
+    });
+  }
+
+  // Edit Document Modal
+  if (closeEditDocModalBtn && editDocModal) {
+    closeEditDocModalBtn.addEventListener('click', () => {
+      editDocModal.style.display = 'none';
+    });
+  }
+
+  if (editDocForm) {
+    editDocForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const id = document.getElementById('editDocId').value;
+      const title = document.getElementById('editDocTitle').value.trim();
+      const category = document.getElementById('editDocCategory').value.trim();
+      const version = document.getElementById('editDocVersion').value.trim();
+      const status = document.getElementById('editDocStatus').value;
+      const content = document.getElementById('editDocContent').value.trim();
+
+      try {
+        const res = await fetch(`/api/admin/documents/${id}`, {
+          method: 'PUT',
+          headers: getAuthHeaders(),
+          body: JSON.stringify({ title, category, version, status, content })
+        });
+        const data = await res.json();
+        if (res.ok) {
+          alert(data.message || 'Document updated!');
+          editDocModal.style.display = 'none';
+          loadAdminDocuments();
+        } else {
+          alert(data.error || 'Failed to update document.');
+        }
+      } catch (err) {
+        alert('Error updating document: ' + err.message);
+      }
+    });
+  }
+
+  // Run Benchmark Suite
   if (runEvalBtn) {
     runEvalBtn.addEventListener('click', () => runEvaluationSuite());
   }
@@ -982,7 +1118,7 @@ async function loadAdminDocuments() {
   try {
     const res = await fetch('/api/admin/documents', { headers: getAuthHeaders() });
     if (!res.ok) {
-      tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted">Admin access required to view documents.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted">Admin clearance required to inspect knowledge documents.</td></tr>';
       return;
     }
 
@@ -995,12 +1131,20 @@ async function loadAdminDocuments() {
         <td>${escapeHtml(d.title)}</td>
         <td><span class="badge-tag">${escapeHtml(d.category)}</span></td>
         <td>${d.chunk_count}</td>
-        <td>${escapeHtml(d.version)}</td>
-        <td><span class="status-badge ${d.status === 'APPROVED' ? 'status-success' : 'status-warning'}">${d.status}</span></td>
+        <td>${escapeHtml(d.version || '1.0')}</td>
+        <td><span class="status-badge ${d.status === 'APPROVED' || d.status === 'ACTIVE' ? 'status-success' : 'status-warning'}">${d.status}</span></td>
         <td>
-          <button class="btn-secondary btn-xs" onclick="toggleDocStatus('${d.id}', '${d.status}')">
-            ${d.status === 'APPROVED' ? 'Archive' : 'Activate'}
-          </button>
+          <div style="display:flex; gap:6px;">
+            <button class="btn-secondary btn-xs" onclick="openEditDocModal('${escapeHtml(d.id)}')">
+              ✏️ Edit
+            </button>
+            <button class="btn-secondary btn-xs" onclick="toggleDocStatus('${escapeHtml(d.id)}', '${escapeHtml(d.status)}')">
+              ${d.status === 'APPROVED' || d.status === 'ACTIVE' ? 'Archive' : 'Activate'}
+            </button>
+            <button class="btn-secondary btn-xs text-danger" onclick="deleteDoc('${escapeHtml(d.id)}')">
+              🗑️ Delete
+            </button>
+          </div>
         </td>
       </tr>
     `).join('');
@@ -1009,8 +1153,51 @@ async function loadAdminDocuments() {
   }
 }
 
+window.openEditDocModal = async function(id) {
+  try {
+    const res = await fetch(`/api/admin/documents/${id}`, { headers: getAuthHeaders() });
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.error || 'Failed to fetch document.');
+      return;
+    }
+    const doc = data.document;
+    document.getElementById('editDocId').value = doc.id;
+    document.getElementById('editDocIdDisplay').value = doc.id;
+    document.getElementById('editDocTitle').value = doc.title;
+    document.getElementById('editDocCategory').value = doc.category;
+    document.getElementById('editDocVersion').value = doc.version || '1.0';
+    document.getElementById('editDocStatus').value = doc.status || 'APPROVED';
+    document.getElementById('editDocContent').value = doc.content || '';
+
+    const editDocModal = document.getElementById('editDocModal');
+    if (editDocModal) editDocModal.style.display = 'flex';
+  } catch (err) {
+    alert('Failed to load document for editing: ' + err.message);
+  }
+};
+
+window.deleteDoc = async function(id) {
+  if (!confirm(`Are you sure you want to delete document ${id} and all its indexed chunks?`)) return;
+  try {
+    const res = await fetch(`/api/admin/documents/${id}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders()
+    });
+    const data = await res.json();
+    if (res.ok) {
+      alert(data.message || 'Document deleted!');
+      loadAdminDocuments();
+    } else {
+      alert(data.error || 'Failed to delete document.');
+    }
+  } catch (err) {
+    alert('Delete error: ' + err.message);
+  }
+};
+
 window.toggleDocStatus = async function(id, currentStatus) {
-  const newStatus = currentStatus === 'APPROVED' ? 'ARCHIVED' : 'APPROVED';
+  const newStatus = (currentStatus === 'APPROVED' || currentStatus === 'ACTIVE') ? 'ARCHIVED' : 'APPROVED';
   try {
     await fetch(`/api/admin/documents/${id}/status`, {
       method: 'PATCH',
@@ -1034,8 +1221,13 @@ async function runEvaluationSuite() {
   if (tbody) tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted">Executing 15 benchmark questions...</td></tr>';
 
   try {
-    const res = await fetch('/api/test/eval-15');
+    const res = await fetch('/api/test/eval-15', { headers: getAuthHeaders() });
     const data = await res.json();
+
+    if (!res.ok) {
+      alert(data.error || 'Evaluation suite requires Administrator privileges.');
+      return;
+    }
 
     if (scoreCard) scoreCard.style.display = 'flex';
     if (scoreNumber) scoreNumber.textContent = `${data.scorePercentage}%`;
@@ -1062,21 +1254,33 @@ async function runEvaluationSuite() {
 }
 
 // ==========================================
-// 9. MODALS & TELUGU DEMO AUTH
+// 9. COMPREHENSIVE USER & ADMIN AUTH MODAL
 // ==========================================
+
+function showAuthBanner(message, type = 'error') {
+  const banner = document.getElementById('authNotification');
+  if (!banner) return;
+  banner.className = `form-notification-banner ${type}`;
+  banner.textContent = message;
+  banner.style.display = 'flex';
+}
+
+function clearAuthBanner() {
+  const banner = document.getElementById('authNotification');
+  if (banner) {
+    banner.style.display = 'none';
+    banner.textContent = '';
+  }
+}
 
 function setupModals() {
   const authModalBtn = document.getElementById('authModalBtn');
   const authModal = document.getElementById('authModal');
   const closeAuthModalBtn = document.getElementById('closeAuthModalBtn');
-  const tabSignInBtn = document.getElementById('tabSignInBtn');
-  const tabRegisterBtn = document.getElementById('tabRegisterBtn');
-  const signInForm = document.getElementById('signInForm');
-  const registerForm = document.getElementById('registerForm');
-  const demoUserBtns = document.querySelectorAll('.demo-user-btn');
 
   if (authModalBtn && authModal) {
     authModalBtn.addEventListener('click', () => {
+      clearAuthBanner();
       authModal.style.display = 'flex';
     });
   }
@@ -1087,65 +1291,163 @@ function setupModals() {
     });
   }
 
-  // 1-Click Demo Profiles (Telugu Names: Praveen, Srinivas, Ananya, Venkat)
+  // 1-Click Telugu Demo Switcher Buttons
+  const demoUserBtns = document.querySelectorAll('.demo-user-btn');
   demoUserBtns.forEach(btn => {
     btn.addEventListener('click', async () => {
+      clearAuthBanner();
       const username = btn.getAttribute('data-username');
       const password = btn.getAttribute('data-pass');
-      await executeLogin(username, password);
-      if (authModal) authModal.style.display = 'none';
+      const success = await executeLogin(username, password);
+      if (success && authModal) authModal.style.display = 'none';
     });
   });
 
-  // Switch between Sign In & Register tabs
-  if (tabSignInBtn && tabRegisterBtn && signInForm && registerForm) {
-    tabSignInBtn.addEventListener('click', () => {
-      tabSignInBtn.classList.add('active');
-      tabRegisterBtn.classList.remove('active');
-      signInForm.style.display = 'flex';
-      registerForm.style.display = 'none';
+  // Portal Switcher: User vs Admin
+  const portalUserBtn = document.getElementById('portalUserBtn');
+  const portalAdminBtn = document.getElementById('portalAdminBtn');
+  const userAuthSection = document.getElementById('userAuthSection');
+  const adminAuthSection = document.getElementById('adminAuthSection');
+
+  if (portalUserBtn && portalAdminBtn && userAuthSection && adminAuthSection) {
+    portalUserBtn.addEventListener('click', () => {
+      clearAuthBanner();
+      portalUserBtn.classList.add('active');
+      portalAdminBtn.classList.remove('active');
+      userAuthSection.style.display = 'block';
+      adminAuthSection.style.display = 'none';
     });
 
-    tabRegisterBtn.addEventListener('click', () => {
-      tabRegisterBtn.classList.add('active');
-      tabSignInBtn.classList.remove('active');
-      signInForm.style.display = 'none';
-      registerForm.style.display = 'flex';
+    portalAdminBtn.addEventListener('click', () => {
+      clearAuthBanner();
+      portalAdminBtn.classList.add('active');
+      portalUserBtn.classList.remove('active');
+      adminAuthSection.style.display = 'block';
+      userAuthSection.style.display = 'none';
     });
   }
 
-  // Sign In submit
-  if (signInForm) {
-    signInForm.addEventListener('submit', async (e) => {
+  // --- USER AUTHENTICATION TABS & FORMS ---
+  const userSignInTab = document.getElementById('userSignInTab');
+  const userRegisterTab = document.getElementById('userRegisterTab');
+  const userForgotTab = document.getElementById('userForgotTab');
+  const toUserForgotLink = document.getElementById('toUserForgotLink');
+
+  const userSignInForm = document.getElementById('userSignInForm');
+  const userRegisterForm = document.getElementById('userRegisterForm');
+  const userForgotForm = document.getElementById('userForgotForm');
+
+  function selectUserSubtab(tabName) {
+    clearAuthBanner();
+    [userSignInTab, userRegisterTab, userForgotTab].forEach(t => t?.classList.remove('active'));
+    [userSignInForm, userRegisterForm, userForgotForm].forEach(f => { if (f) f.style.display = 'none'; });
+
+    if (tabName === 'signin') {
+      userSignInTab?.classList.add('active');
+      if (userSignInForm) userSignInForm.style.display = 'flex';
+    } else if (tabName === 'register') {
+      userRegisterTab?.classList.add('active');
+      if (userRegisterForm) userRegisterForm.style.display = 'flex';
+      document.getElementById('userRegStep1').style.display = 'block';
+      document.getElementById('userRegStep2').style.display = 'none';
+    } else if (tabName === 'forgot') {
+      userForgotTab?.classList.add('active');
+      if (userForgotForm) userForgotForm.style.display = 'flex';
+      document.getElementById('userForgotStep1').style.display = 'block';
+      document.getElementById('userForgotStep2').style.display = 'none';
+    }
+  }
+
+  if (userSignInTab) userSignInTab.addEventListener('click', () => selectUserSubtab('signin'));
+  if (userRegisterTab) userRegisterTab.addEventListener('click', () => selectUserSubtab('register'));
+  if (userForgotTab) userForgotTab.addEventListener('click', () => selectUserSubtab('forgot'));
+  if (toUserForgotLink) toUserForgotLink.addEventListener('click', (e) => { e.preventDefault(); selectUserSubtab('forgot'); });
+
+  // User Sign In Submit
+  if (userSignInForm) {
+    userSignInForm.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const username = document.getElementById('loginUsername').value.trim();
-      const password = document.getElementById('loginPassword').value;
-      const success = await executeLogin(username, password);
+      clearAuthBanner();
+      const identifier = document.getElementById('userLoginIdentifier').value.trim();
+      const password = document.getElementById('userLoginPassword').value;
+      const success = await executeLogin(identifier, password, 'USER');
       if (success && authModal) authModal.style.display = 'none';
     });
   }
 
-  // Register submit
-  if (registerForm) {
-    registerForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const username = document.getElementById('regUsername').value.trim();
-      const email = document.getElementById('regEmail').value.trim();
-      const password = document.getElementById('regPassword').value;
-      const errorEl = document.getElementById('regError');
+  // User Registration: Send OTP
+  const userSendOtpBtn = document.getElementById('userSendOtpBtn');
+  if (userSendOtpBtn) {
+    userSendOtpBtn.addEventListener('click', async () => {
+      clearAuthBanner();
+      const username = document.getElementById('userRegUsername').value.trim();
+      const email = document.getElementById('userRegEmail').value.trim();
+      const password = document.getElementById('userRegPassword').value;
+
+      if (!username || !email || !password) {
+        showAuthBanner('Please enter username, email, and password.');
+        return;
+      }
+
+      userSendOtpBtn.disabled = true;
+      userSendOtpBtn.textContent = 'Sending Verification Code...';
 
       try {
-        const res = await fetch('/api/auth/register', {
+        const res = await fetch('/api/auth/send-verification', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username, email, password })
+          body: JSON.stringify({ email, purpose: 'REGISTER', role: 'USER' })
         });
         const data = await res.json();
         if (!res.ok) {
-          if (errorEl) {
-            errorEl.style.display = 'block';
-            errorEl.textContent = data.error || 'Registration failed.';
-          }
+          showAuthBanner(data.error || 'Failed to send verification code.');
+          return;
+        }
+
+        showAuthBanner(`Verification code sent to ${email}`, 'success');
+        document.getElementById('userRegStep1').style.display = 'none';
+        document.getElementById('userRegStep2').style.display = 'block';
+        document.getElementById('userOtpSentMsg').textContent = `6-digit code sent to: ${email}`;
+
+        const devHint = document.getElementById('userRegDevHint');
+        if (data.devCode && devHint) {
+          devHint.textContent = `💡 Evaluation Quick Code: ${data.devCode}`;
+          devHint.style.display = 'block';
+          document.getElementById('userRegOtp').value = data.devCode;
+        }
+      } catch (err) {
+        showAuthBanner('Network error while requesting verification code.');
+      } finally {
+        userSendOtpBtn.disabled = false;
+        userSendOtpBtn.innerHTML = '<span>✉️</span> Send 6-Digit Email Verification Code';
+      }
+    });
+  }
+
+  // User Registration: Submit OTP & Register
+  if (userRegisterForm) {
+    userRegisterForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      clearAuthBanner();
+      const username = document.getElementById('userRegUsername').value.trim();
+      const email = document.getElementById('userRegEmail').value.trim();
+      const password = document.getElementById('userRegPassword').value;
+      const code = document.getElementById('userRegOtp').value.trim();
+
+      if (!code) {
+        showAuthBanner('Please enter the 6-digit verification code.');
+        return;
+      }
+
+      try {
+        const res = await fetch('/api/auth/verify-and-register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, email, password, code, role: 'USER' })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showAuthBanner(data.error || 'Failed to verify email and create account.');
           return;
         }
 
@@ -1158,15 +1460,349 @@ function setupModals() {
         loadConversations();
         if (authModal) authModal.style.display = 'none';
       } catch (err) {
-        if (errorEl) {
-          errorEl.style.display = 'block';
-          errorEl.textContent = 'Server error during registration.';
-        }
+        showAuthBanner('Network error during registration.');
       }
     });
   }
 
-  // Device Modal
+  const userBackToStep1Btn = document.getElementById('userBackToStep1Btn');
+  if (userBackToStep1Btn) {
+    userBackToStep1Btn.addEventListener('click', () => {
+      document.getElementById('userRegStep1').style.display = 'block';
+      document.getElementById('userRegStep2').style.display = 'none';
+      clearAuthBanner();
+    });
+  }
+
+  // User Forgot Password: Send Reset OTP
+  const userSendResetOtpBtn = document.getElementById('userSendResetOtpBtn');
+  if (userSendResetOtpBtn) {
+    userSendResetOtpBtn.addEventListener('click', async () => {
+      clearAuthBanner();
+      const email = document.getElementById('userForgotEmail').value.trim();
+      if (!email) {
+        showAuthBanner('Please enter your registered email address.');
+        return;
+      }
+
+      userSendResetOtpBtn.disabled = true;
+      userSendResetOtpBtn.textContent = 'Sending Reset Code...';
+
+      try {
+        const res = await fetch('/api/auth/forgot-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showAuthBanner(data.error || 'Failed to send reset code.');
+          return;
+        }
+
+        showAuthBanner(`Reset code sent to ${email}`, 'success');
+        document.getElementById('userForgotStep1').style.display = 'none';
+        document.getElementById('userForgotStep2').style.display = 'block';
+
+        const devHint = document.getElementById('userForgotDevHint');
+        if (data.devCode && devHint) {
+          devHint.textContent = `💡 Evaluation Quick Code: ${data.devCode}`;
+          devHint.style.display = 'block';
+          document.getElementById('userForgotOtp').value = data.devCode;
+        }
+      } catch (err) {
+        showAuthBanner('Network error while requesting reset code.');
+      } finally {
+        userSendResetOtpBtn.disabled = false;
+        userSendResetOtpBtn.innerHTML = '<span>✉️</span> Send Password Reset Code';
+      }
+    });
+  }
+
+  // User Forgot Password: Reset Password Submit
+  if (userForgotForm) {
+    userForgotForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      clearAuthBanner();
+      const email = document.getElementById('userForgotEmail').value.trim();
+      const code = document.getElementById('userForgotOtp').value.trim();
+      const newPassword = document.getElementById('userForgotNewPassword').value;
+
+      try {
+        const res = await fetch('/api/auth/reset-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, code, newPassword })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showAuthBanner(data.error || 'Failed to reset password.');
+          return;
+        }
+
+        showAuthBanner('Password reset successful! Please sign in with your new password.', 'success');
+        setTimeout(() => {
+          selectUserSubtab('signin');
+          document.getElementById('userLoginIdentifier').value = email;
+        }, 1500);
+      } catch (err) {
+        showAuthBanner('Network error while resetting password.');
+      }
+    });
+  }
+
+  const userForgotBackBtn = document.getElementById('userForgotBackBtn');
+  if (userForgotBackBtn) {
+    userForgotBackBtn.addEventListener('click', () => {
+      document.getElementById('userForgotStep1').style.display = 'block';
+      document.getElementById('userForgotStep2').style.display = 'none';
+      clearAuthBanner();
+    });
+  }
+
+  // Google Authentication (User)
+  const googleUserBtn = document.getElementById('googleUserBtn');
+  if (googleUserBtn) {
+    googleUserBtn.addEventListener('click', async () => {
+      clearAuthBanner();
+      const promptEmail = prompt('Enter your Google email (e.g. user@gmail.com):', 'srinivas.rao@gmail.com');
+      if (!promptEmail || !promptEmail.trim()) return;
+
+      try {
+        const res = await fetch('/api/auth/google', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: promptEmail.trim(),
+            name: promptEmail.split('@')[0],
+            role: 'USER'
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showAuthBanner(data.error || 'Google authentication failed.');
+          return;
+        }
+
+        currentUser = { ...data.user, token: data.token };
+        localStorage.setItem('zynora_user', JSON.stringify(currentUser));
+        localStorage.setItem('zynora_token', data.token);
+
+        updateUserUi();
+        currentConversationId = null;
+        loadConversations();
+        if (authModal) authModal.style.display = 'none';
+      } catch (err) {
+        showAuthBanner('Google auth network error: ' + err.message);
+      }
+    });
+  }
+
+  // --- ADMIN AUTHENTICATION TABS & FORMS ---
+  const adminSignInTab = document.getElementById('adminSignInTab');
+  const adminRegisterTab = document.getElementById('adminRegisterTab');
+  const adminSecretTab = document.getElementById('adminSecretTab');
+  const adminForgotTab = document.getElementById('adminForgotTab');
+
+  const adminSignInForm = document.getElementById('adminSignInForm');
+  const adminRegisterForm = document.getElementById('adminRegisterForm');
+  const adminSecretForm = document.getElementById('adminSecretForm');
+  const adminForgotForm = document.getElementById('adminForgotForm');
+
+  function selectAdminSubtab(tabName) {
+    clearAuthBanner();
+    [adminSignInTab, adminRegisterTab, adminSecretTab, adminForgotTab].forEach(t => t?.classList.remove('active'));
+    [adminSignInForm, adminRegisterForm, adminSecretForm, adminForgotForm].forEach(f => { if (f) f.style.display = 'none'; });
+
+    if (tabName === 'signin') {
+      adminSignInTab?.classList.add('active');
+      if (adminSignInForm) adminSignInForm.style.display = 'flex';
+    } else if (tabName === 'register') {
+      adminRegisterTab?.classList.add('active');
+      if (adminRegisterForm) adminRegisterForm.style.display = 'flex';
+      document.getElementById('adminRegStep1').style.display = 'block';
+      document.getElementById('adminRegStep2').style.display = 'none';
+    } else if (tabName === 'secret') {
+      adminSecretTab?.classList.add('active');
+      if (adminSecretForm) adminSecretForm.style.display = 'flex';
+    } else if (tabName === 'forgot') {
+      adminForgotTab?.classList.add('active');
+      if (adminForgotForm) adminForgotForm.style.display = 'flex';
+      document.getElementById('adminForgotStep1').style.display = 'block';
+      document.getElementById('adminForgotStep2').style.display = 'none';
+    }
+  }
+
+  if (adminSignInTab) adminSignInTab.addEventListener('click', () => selectAdminSubtab('signin'));
+  if (adminRegisterTab) adminRegisterTab.addEventListener('click', () => selectAdminSubtab('register'));
+  if (adminSecretTab) adminSecretTab.addEventListener('click', () => selectAdminSubtab('secret'));
+  if (adminForgotTab) adminForgotTab.addEventListener('click', () => selectAdminSubtab('forgot'));
+
+  // Admin Sign In Submit
+  if (adminSignInForm) {
+    adminSignInForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      clearAuthBanner();
+      const identifier = document.getElementById('adminLoginIdentifier').value.trim();
+      const password = document.getElementById('adminLoginPassword').value;
+      const success = await executeLogin(identifier, password, 'ADMIN');
+      if (success && authModal) authModal.style.display = 'none';
+    });
+  }
+
+  // Google Authentication (Admin)
+  const googleAdminBtn = document.getElementById('googleAdminBtn');
+  if (googleAdminBtn) {
+    googleAdminBtn.addEventListener('click', async () => {
+      clearAuthBanner();
+      const promptEmail = prompt('Enter Administrator Google email:', 'praveen.admin@zyngram.com');
+      if (!promptEmail || !promptEmail.trim()) return;
+
+      try {
+        const res = await fetch('/api/auth/google', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: promptEmail.trim(),
+            name: 'Praveen Kumar',
+            role: 'ADMIN',
+            adminSecret: ADMIN_SECRET
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showAuthBanner(data.error || 'Administrator Google authorization denied.');
+          return;
+        }
+
+        currentUser = { ...data.user, token: data.token };
+        localStorage.setItem('zynora_user', JSON.stringify(currentUser));
+        localStorage.setItem('zynora_token', data.token);
+
+        updateUserUi();
+        currentConversationId = null;
+        loadConversations();
+        if (authModal) authModal.style.display = 'none';
+      } catch (err) {
+        showAuthBanner('Admin Google auth error: ' + err.message);
+      }
+    });
+  }
+
+  // Admin Secret Passkey Form Submit
+  if (adminSecretForm) {
+    adminSecretForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      clearAuthBanner();
+      const adminSecret = document.getElementById('adminDirectSecretInput').value.trim();
+
+      try {
+        const res = await fetch('/api/auth/admin-login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ adminSecret })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showAuthBanner(data.error || 'Invalid Admin Secret Key.');
+          return;
+        }
+
+        currentUser = { ...data.user, token: data.token };
+        localStorage.setItem('zynora_user', JSON.stringify(currentUser));
+        localStorage.setItem('zynora_token', data.token);
+
+        updateUserUi();
+        currentConversationId = null;
+        loadConversations();
+        if (authModal) authModal.style.display = 'none';
+      } catch (err) {
+        showAuthBanner('Admin clearance error: ' + err.message);
+      }
+    });
+  }
+
+  // Admin Registration: Send OTP
+  const adminSendOtpBtn = document.getElementById('adminSendOtpBtn');
+  if (adminSendOtpBtn) {
+    adminSendOtpBtn.addEventListener('click', async () => {
+      clearAuthBanner();
+      const username = document.getElementById('adminRegUsername').value.trim();
+      const email = document.getElementById('adminRegEmail').value.trim();
+      const password = document.getElementById('adminRegPassword').value;
+      const adminSecret = document.getElementById('adminRegSecret').value.trim();
+
+      if (!username || !email || !password || !adminSecret) {
+        showAuthBanner('Please fill in username, email, password, and the Admin Passkey.');
+        return;
+      }
+
+      try {
+        const res = await fetch('/api/auth/send-verification', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, purpose: 'REGISTER', role: 'ADMIN', adminSecret })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showAuthBanner(data.error || 'Failed to send admin verification code.');
+          return;
+        }
+
+        showAuthBanner(`Admin authorization code sent to ${email}`, 'success');
+        document.getElementById('adminRegStep1').style.display = 'none';
+        document.getElementById('adminRegStep2').style.display = 'block';
+
+        const devHint = document.getElementById('adminRegDevHint');
+        if (data.devCode && devHint) {
+          devHint.textContent = `💡 Evaluation Quick Code: ${data.devCode}`;
+          devHint.style.display = 'block';
+          document.getElementById('adminRegOtp').value = data.devCode;
+        }
+      } catch (err) {
+        showAuthBanner('Network error requesting admin OTP.');
+      }
+    });
+  }
+
+  // Admin Registration Submit
+  if (adminRegisterForm) {
+    adminRegisterForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      clearAuthBanner();
+      const username = document.getElementById('adminRegUsername').value.trim();
+      const email = document.getElementById('adminRegEmail').value.trim();
+      const password = document.getElementById('adminRegPassword').value;
+      const adminSecret = document.getElementById('adminRegSecret').value.trim();
+      const code = document.getElementById('adminRegOtp').value.trim();
+
+      try {
+        const res = await fetch('/api/auth/verify-and-register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, email, password, code, role: 'ADMIN', adminSecret })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showAuthBanner(data.error || 'Admin registration failed.');
+          return;
+        }
+
+        currentUser = { ...data.user, token: data.token };
+        localStorage.setItem('zynora_user', JSON.stringify(currentUser));
+        localStorage.setItem('zynora_token', data.token);
+
+        updateUserUi();
+        currentConversationId = null;
+        loadConversations();
+        if (authModal) authModal.style.display = 'none';
+      } catch (err) {
+        showAuthBanner('Network error during admin registration.');
+      }
+    });
+  }
+
+  // Device Modal Handlers
   const deviceAccessBtn = document.getElementById('deviceAccessBtn');
   const deviceModal = document.getElementById('deviceModal');
   const closeDeviceModalBtn = document.getElementById('closeDeviceModalBtn');
@@ -1199,20 +1835,16 @@ function setupModals() {
   }
 }
 
-async function executeLogin(username, password) {
-  const errorEl = document.getElementById('loginError');
+async function executeLogin(username, password, expectedRole) {
   try {
     const res = await fetch('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password })
+      body: JSON.stringify({ username, password, expectedRole })
     });
     const data = await res.json();
     if (!res.ok) {
-      if (errorEl) {
-        errorEl.style.display = 'block';
-        errorEl.textContent = data.error || 'Invalid credentials.';
-      }
+      showAuthBanner(data.error || 'Invalid credentials.');
       return false;
     }
 
@@ -1225,10 +1857,7 @@ async function executeLogin(username, password) {
     loadConversations();
     return true;
   } catch (err) {
-    if (errorEl) {
-      errorEl.style.display = 'block';
-      errorEl.textContent = 'Connection error during login.';
-    }
+    showAuthBanner('Connection error during login.');
     return false;
   }
 }

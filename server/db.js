@@ -123,6 +123,18 @@ function initDatabase() {
       ip_address TEXT
     );
 
+    -- Verification Codes Table for Email Verification & Password Reset
+    CREATE TABLE IF NOT EXISTS verification_codes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      email TEXT NOT NULL,
+      code TEXT NOT NULL,
+      purpose TEXT NOT NULL, -- 'REGISTER' or 'RESET_PASSWORD'
+      role TEXT NOT NULL DEFAULT 'USER',
+      expires_at TEXT NOT NULL,
+      used INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
     -- Indexes
     CREATE INDEX IF NOT EXISTS idx_doc_status ON knowledge_documents(status);
     CREATE INDEX IF NOT EXISTS idx_chunk_doc ON knowledge_chunks(document_id);
@@ -132,18 +144,35 @@ function initDatabase() {
     CREATE INDEX IF NOT EXISTS idx_msg_conv ON conversation_messages(conversation_id);
     CREATE INDEX IF NOT EXISTS idx_prod_logs_trace ON production_logs(trace_id);
     CREATE INDEX IF NOT EXISTS idx_prod_logs_action ON production_logs(action);
+    CREATE INDEX IF NOT EXISTS idx_verif_email ON verification_codes(email, code);
   `);
+
+  // Migrate users table columns if needed
+  try {
+    const userCols = db.prepare("PRAGMA table_info(users)").all().map(c => c.name);
+    if (!userCols.includes('google_id')) {
+      db.exec("ALTER TABLE users ADD COLUMN google_id TEXT;");
+    }
+    if (!userCols.includes('is_verified')) {
+      db.exec("ALTER TABLE users ADD COLUMN is_verified INTEGER NOT NULL DEFAULT 1;");
+    }
+    if (!userCols.includes('avatar_url')) {
+      db.exec("ALTER TABLE users ADD COLUMN avatar_url TEXT;");
+    }
+  } catch (err) {
+    console.warn('[Database] Users table migration notice:', err.message);
+  }
 
   // Seed default demonstration users if not present
   seedDefaultUsers();
 
-  console.log('[Database] SQLite initialized with tables: knowledge_documents, knowledge_chunks, audit_logs, users, conversations, conversation_messages, production_logs');
+  console.log('[Database] SQLite initialized with tables: knowledge_documents, knowledge_chunks, audit_logs, users, conversations, conversation_messages, production_logs, verification_codes');
 }
 
 function seedDefaultUsers() {
   const insertUser = db.prepare(`
-    INSERT OR IGNORE INTO users (id, username, email, password_hash, salt, role, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT OR IGNORE INTO users (id, username, email, password_hash, salt, role, created_at, is_verified)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 1)
   `);
 
   const demoUsers = [
@@ -160,9 +189,57 @@ function seedDefaultUsers() {
   }
 }
 
+function createVerificationCode(email, purpose = 'REGISTER', role = 'USER', validityMinutes = 15) {
+  const cleanEmail = String(email).trim().toLowerCase();
+  // 6-digit numeric OTP code
+  const code = Math.floor(100000 + Math.random() * 900000).toString();
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + validityMinutes * 60 * 1000).toISOString();
+
+  // Invalidate previous active unused codes for same email and purpose
+  db.prepare(`
+    UPDATE verification_codes SET used = 1 
+    WHERE email = ? AND purpose = ? AND used = 0
+  `).run(cleanEmail, purpose);
+
+  db.prepare(`
+    INSERT INTO verification_codes (email, code, purpose, role, expires_at, used, created_at)
+    VALUES (?, ?, ?, ?, ?, 0, ?)
+  `).run(cleanEmail, code, purpose, role, expiresAt, now.toISOString());
+
+  return { code, expiresAt };
+}
+
+function checkVerificationCode(email, code, purpose) {
+  const cleanEmail = String(email).trim().toLowerCase();
+  const cleanCode = String(code).trim();
+  const now = new Date().toISOString();
+
+  const record = db.prepare(`
+    SELECT * FROM verification_codes
+    WHERE email = ? AND code = ? AND purpose = ? AND used = 0 AND expires_at >= ?
+    ORDER BY id DESC LIMIT 1
+  `).get(cleanEmail, cleanCode, purpose, now);
+
+  return record || null;
+}
+
+function markVerificationCodeUsed(id) {
+  db.prepare('UPDATE verification_codes SET used = 1 WHERE id = ?').run(id);
+}
+
+function updateUserPassword(userId, newPassword) {
+  const { hash, salt } = hashPassword(newPassword);
+  db.prepare('UPDATE users SET password_hash = ?, salt = ? WHERE id = ?').run(hash, salt, userId);
+}
+
 module.exports = {
   db,
   initDatabase,
   hashPassword,
-  verifyPassword
+  verifyPassword,
+  createVerificationCode,
+  checkVerificationCode,
+  markVerificationCodeUsed,
+  updateUserPassword
 };

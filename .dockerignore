@@ -1,0 +1,8 @@
+node_modules
+npm-debug.log
+data/*.db-shm
+data/*.db-wal
+.git
+.DS_Store
+*.pdf
+*.docx

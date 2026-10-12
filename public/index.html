@@ -32,23 +32,23 @@
         </div>
       </div>
 
-      <nav class="nav-tabs">
+      <nav class="nav-tabs" id="mainNavTabs">
         <button class="nav-tab active" data-tab="chat-view">
           <span class="tab-icon">💬</span> Chat Assistant
         </button>
-        <button class="nav-tab" data-tab="monitoring-view">
+        <button class="nav-tab admin-only" data-tab="monitoring-view">
           <span class="tab-icon">📊</span> Monitoring Dashboard
         </button>
-        <button class="nav-tab" data-tab="logs-view">
+        <button class="nav-tab admin-only" data-tab="logs-view">
           <span class="tab-icon">🛡️</span> Production Logs
         </button>
-        <button class="nav-tab" data-tab="admin-view">
+        <button class="nav-tab admin-only" data-tab="admin-view">
           <span class="tab-icon">📚</span> Knowledge Admin
         </button>
-        <button class="nav-tab" data-tab="eval-view">
+        <button class="nav-tab admin-only" data-tab="eval-view">
           <span class="tab-icon">🧪</span> 15-Q Benchmark
         </button>
-        <button class="nav-tab" data-tab="inspect-view">
+        <button class="nav-tab admin-only" data-tab="inspect-view">
           <span class="tab-icon">🔬</span> Inspector
         </button>
       </nav>
@@ -452,6 +452,9 @@
               <button id="reindexBtn" class="btn-secondary">
                 <span>🔄</span> Re-Index RAG Engine
               </button>
+              <button id="uploadDocModalBtn" class="btn-secondary">
+                <span>📁</span> Upload File (.txt, .md, .json)
+              </button>
               <button id="addDocModalBtn" class="btn-primary">
                 <span>➕</span> Ingest Document
               </button>
@@ -559,71 +562,324 @@
 
     <!-- AUTHENTICATION & SWITCH USER MODAL -->
     <div id="authModal" class="modal-backdrop" style="display: none;">
-      <div class="modal-card">
+      <div class="modal-card modal-auth">
         <div class="modal-header">
-          <h3 id="authModalTitle">👤 User Account & Authentication</h3>
+          <div class="auth-modal-title-group">
+            <h3 id="authModalTitle">🔐 Account Authentication & Access</h3>
+            <span class="auth-modal-subtitle">Secure role-isolated access for Users and Administrators</span>
+          </div>
           <button class="modal-close" id="closeAuthModalBtn">✕</button>
         </div>
+        
         <div class="modal-body">
-          <!-- 1-Click Demo Profiles (Telugu People Names) -->
+          <!-- Role Portal Selector: User vs Admin -->
+          <div class="portal-selector-bar">
+            <button class="portal-btn active" id="portalUserBtn">
+              <span class="portal-icon">💬</span>
+              <div class="portal-label">
+                <strong>User Portal</strong>
+                <small>Clean Conversational Chatbot</small>
+              </div>
+            </button>
+            <button class="portal-btn" id="portalAdminBtn">
+              <span class="portal-icon">👑</span>
+              <div class="portal-label">
+                <strong>Admin Center</strong>
+                <small>Security, Logs & Knowledge</small>
+              </div>
+            </button>
+          </div>
+
+          <!-- Notification / Error Banner -->
+          <div id="authNotification" class="form-notification-banner" style="display: none;"></div>
+
+          <!-- ===================================== -->
+          <!-- 1. USER AUTHENTICATION SECTION        -->
+          <!-- ===================================== -->
+          <div id="userAuthSection" class="portal-section active">
+            <!-- User Subtabs -->
+            <div class="auth-subtabs">
+              <button class="auth-subtab-btn active" id="userSignInTab">Sign In</button>
+              <button class="auth-subtab-btn" id="userRegisterTab">Register (Email Verify)</button>
+              <button class="auth-subtab-btn" id="userForgotTab">Forgot Password</button>
+            </div>
+
+            <!-- Google Authentication Button -->
+            <div class="google-auth-wrapper">
+              <button type="button" class="btn-google" id="googleUserBtn">
+                <svg width="18" height="18" viewBox="0 0 48 48">
+                  <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+                  <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+                  <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+                  <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+                </svg>
+                <span>Continue with Google</span>
+              </button>
+              <div class="auth-divider"><span>OR CONTINUE WITH EMAIL</span></div>
+            </div>
+
+            <!-- Form 1A: User Sign In -->
+            <form id="userSignInForm" class="auth-form-content">
+              <div class="form-group">
+                <label>Username or Email Address:</label>
+                <input type="text" id="userLoginIdentifier" placeholder="e.g. srinivas or user@example.com" required />
+              </div>
+              <div class="form-group">
+                <div class="label-with-link">
+                  <label>Password:</label>
+                  <a href="#" id="toUserForgotLink" class="form-link">Forgot password?</a>
+                </div>
+                <input type="password" id="userLoginPassword" placeholder="••••••••" required />
+              </div>
+              <button type="submit" class="btn-primary btn-block">Sign In to Chatbot</button>
+            </form>
+
+            <!-- Form 1B: User Register (2-Step Email Verification) -->
+            <form id="userRegisterForm" class="auth-form-content" style="display: none;">
+              <!-- Step 1: Account Info -->
+              <div id="userRegStep1">
+                <div class="form-group">
+                  <label>Choose Username:</label>
+                  <input type="text" id="userRegUsername" placeholder="e.g. kalyan" required />
+                </div>
+                <div class="form-group">
+                  <label>Email Address (For Verification):</label>
+                  <input type="email" id="userRegEmail" placeholder="e.g. kalyan@gmail.com" required />
+                </div>
+                <div class="form-group">
+                  <label>Create Password:</label>
+                  <input type="password" id="userRegPassword" placeholder="Minimum 6 characters" required minlength="6" />
+                </div>
+                <button type="button" id="userSendOtpBtn" class="btn-primary btn-block">
+                  <span>✉️</span> Send 6-Digit Email Verification Code
+                </button>
+              </div>
+
+              <!-- Step 2: OTP Verification -->
+              <div id="userRegStep2" style="display: none;">
+                <div class="otp-verification-banner">
+                  <span class="otp-banner-icon">📩</span>
+                  <div>
+                    <strong>Verification code dispatched!</strong>
+                    <p id="userOtpSentMsg">A 6-digit code was sent to your email.</p>
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label>Enter 6-Digit Verification Code:</label>
+                  <input type="text" id="userRegOtp" placeholder="123456" maxlength="6" class="otp-input" />
+                  <small class="text-muted" id="userRegDevHint" style="display:none;"></small>
+                </div>
+                <button type="submit" class="btn-primary btn-block">
+                  <span>✓</span> Verify Email & Create Account
+                </button>
+                <button type="button" id="userBackToStep1Btn" class="btn-link btn-block text-muted">
+                  ← Change Email or Edit Details
+                </button>
+              </div>
+            </form>
+
+            <!-- Form 1C: User Forgot Password -->
+            <form id="userForgotForm" class="auth-form-content" style="display: none;">
+              <div id="userForgotStep1">
+                <p class="form-guidance">Enter your registered email address to receive a secure 6-digit password reset code.</p>
+                <div class="form-group">
+                  <label>Registered Email Address:</label>
+                  <input type="email" id="userForgotEmail" placeholder="e.g. srinivas@zyngram.com" required />
+                </div>
+                <button type="button" id="userSendResetOtpBtn" class="btn-primary btn-block">
+                  <span>✉️</span> Send Password Reset Code
+                </button>
+              </div>
+
+              <div id="userForgotStep2" style="display: none;">
+                <div class="otp-verification-banner">
+                  <span class="otp-banner-icon">🔑</span>
+                  <div>
+                    <strong>Reset code dispatched!</strong>
+                    <p id="userForgotOtpSentMsg">Enter the 6-digit reset code received on your email.</p>
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label>6-Digit Reset Code:</label>
+                  <input type="text" id="userForgotOtp" placeholder="123456" maxlength="6" class="otp-input" />
+                  <small class="text-muted" id="userForgotDevHint" style="display:none;"></small>
+                </div>
+                <div class="form-group">
+                  <label>New Password:</label>
+                  <input type="password" id="userForgotNewPassword" placeholder="Minimum 6 characters" required minlength="6" />
+                </div>
+                <button type="submit" class="btn-primary btn-block">
+                  <span>✓</span> Update Password & Sign In
+                </button>
+                <button type="button" id="userForgotBackBtn" class="btn-link btn-block text-muted">
+                  ← Back to Email Entry
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <!-- ===================================== -->
+          <!-- 2. ADMIN AUTHENTICATION SECTION       -->
+          <!-- ===================================== -->
+          <div id="adminAuthSection" class="portal-section" style="display: none;">
+            <!-- Admin Subtabs -->
+            <div class="auth-subtabs">
+              <button class="auth-subtab-btn active" id="adminSignInTab">Admin Sign In</button>
+              <button class="auth-subtab-btn" id="adminRegisterTab">Admin Register</button>
+              <button class="auth-subtab-btn" id="adminSecretTab">Admin Passkey</button>
+              <button class="auth-subtab-btn" id="adminForgotTab">Forgot Password</button>
+            </div>
+
+            <!-- Google Admin Button -->
+            <div class="google-auth-wrapper">
+              <button type="button" class="btn-google" id="googleAdminBtn">
+                <svg width="18" height="18" viewBox="0 0 48 48">
+                  <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+                  <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+                  <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+                  <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+                </svg>
+                <span>Continue with Google (Admin)</span>
+              </button>
+              <div class="auth-divider"><span>OR ADMIN CREDENTIALS</span></div>
+            </div>
+
+            <!-- Form 2A: Admin Sign In -->
+            <form id="adminSignInForm" class="auth-form-content">
+              <div class="form-group">
+                <label>Administrator Username or Email:</label>
+                <input type="text" id="adminLoginIdentifier" placeholder="e.g. praveen or praveen@zyngram.com" required />
+              </div>
+              <div class="form-group">
+                <label>Admin Password:</label>
+                <input type="password" id="adminLoginPassword" placeholder="••••••••" required />
+              </div>
+              <button type="submit" class="btn-primary btn-block">Authorize Administrator Access</button>
+            </form>
+
+            <!-- Form 2B: Admin Register (Requires Admin Security Key) -->
+            <form id="adminRegisterForm" class="auth-form-content" style="display: none;">
+              <div id="adminRegStep1">
+                <div class="form-group">
+                  <label>Admin Username:</label>
+                  <input type="text" id="adminRegUsername" placeholder="e.g. praveen" required />
+                </div>
+                <div class="form-group">
+                  <label>Admin Email:</label>
+                  <input type="email" id="adminRegEmail" placeholder="e.g. admin@zyngram.com" required />
+                </div>
+                <div class="form-group">
+                  <label>Admin Password:</label>
+                  <input type="password" id="adminRegPassword" placeholder="••••••••" required minlength="6" />
+                </div>
+                <div class="form-group">
+                  <label>Admin Security Passkey (Clearance Secret):</label>
+                  <input type="password" id="adminRegSecret" placeholder="Enter admin master passkey" value="zyngram-admin-secret-2026" required />
+                </div>
+                <button type="button" id="adminSendOtpBtn" class="btn-primary btn-block">
+                  <span>✉️</span> Verify Passkey & Send Admin OTP
+                </button>
+              </div>
+
+              <div id="adminRegStep2" style="display: none;">
+                <div class="otp-verification-banner">
+                  <span class="otp-banner-icon">👑</span>
+                  <div>
+                    <strong>Admin authorization code sent!</strong>
+                    <p id="adminOtpSentMsg">Enter 6-digit code sent to admin email.</p>
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label>6-Digit Verification Code:</label>
+                  <input type="text" id="adminRegOtp" placeholder="123456" maxlength="6" class="otp-input" />
+                  <small class="text-muted" id="adminRegDevHint" style="display:none;"></small>
+                </div>
+                <button type="submit" class="btn-primary btn-block">
+                  <span>👑</span> Complete Administrator Registration
+                </button>
+                <button type="button" id="adminBackToStep1Btn" class="btn-link btn-block text-muted">
+                  ← Back to Details
+                </button>
+              </div>
+            </form>
+
+            <!-- Form 2C: Admin Secret Passkey Instant Login -->
+            <form id="adminSecretForm" class="auth-form-content" style="display: none;">
+              <p class="form-guidance">Use the Master Administrator Secret Key for instant full clearance.</p>
+              <div class="form-group">
+                <label>Admin Secret Passkey:</label>
+                <input type="password" id="adminDirectSecretInput" value="zyngram-admin-secret-2026" required />
+              </div>
+              <button type="submit" class="btn-primary btn-block">
+                <span>⚡</span> Grant Administrator Clearance
+              </button>
+            </form>
+
+            <!-- Form 2D: Admin Forgot Password -->
+            <form id="adminForgotForm" class="auth-form-content" style="display: none;">
+              <div id="adminForgotStep1">
+                <p class="form-guidance">Enter registered administrator email address to receive password reset OTP.</p>
+                <div class="form-group">
+                  <label>Administrator Email:</label>
+                  <input type="email" id="adminForgotEmail" placeholder="praveen@zyngram.com" required />
+                </div>
+                <button type="button" id="adminSendResetOtpBtn" class="btn-primary btn-block">
+                  <span>✉️</span> Send Admin Reset Code
+                </button>
+              </div>
+
+              <div id="adminForgotStep2" style="display: none;">
+                <div class="otp-verification-banner">
+                  <span class="otp-banner-icon">🔑</span>
+                  <div>
+                    <strong>Reset code generated!</strong>
+                    <p id="adminForgotOtpSentMsg">Enter 6-digit reset code.</p>
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label>6-Digit Reset Code:</label>
+                  <input type="text" id="adminForgotOtp" placeholder="123456" maxlength="6" class="otp-input" />
+                  <small class="text-muted" id="adminForgotDevHint" style="display:none;"></small>
+                </div>
+                <div class="form-group">
+                  <label>New Administrator Password:</label>
+                  <input type="password" id="adminForgotNewPassword" placeholder="••••••••" required minlength="6" />
+                </div>
+                <button type="submit" class="btn-primary btn-block">
+                  <span>✓</span> Reset Admin Password
+                </button>
+                <button type="button" id="adminForgotBackBtn" class="btn-link btn-block text-muted">
+                  ← Back to Email
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <!-- ===================================== -->
+          <!-- 3. QUICK 1-CLICK DEMO SWITCHER        -->
+          <!-- ===================================== -->
           <div class="demo-profiles-panel">
-            <div class="demo-profiles-title">⚡ 1-Click Demo Switcher (Telugu Profiles):</div>
+            <div class="demo-profiles-title">⚡ Quick 1-Click Evaluation Accounts (Telugu Profiles):</div>
             <div class="demo-profiles-grid">
-              <button class="demo-user-btn" data-username="praveen" data-pass="admin2026">
+              <button class="demo-user-btn" data-username="praveen" data-pass="admin2026" title="Login as Administrator Praveen Kumar">
                 <strong>👑 Praveen Kumar</strong>
                 <span class="role-tag admin">ADMIN</span>
               </button>
-              <button class="demo-user-btn" data-username="srinivas" data-pass="password123">
+              <button class="demo-user-btn" data-username="srinivas" data-pass="password123" title="Login as Srinivas Rao (Chatbot User)">
                 <strong>👤 Srinivas Rao</strong>
                 <span class="role-tag user">USER</span>
               </button>
-              <button class="demo-user-btn" data-username="ananya" data-pass="password123">
+              <button class="demo-user-btn" data-username="ananya" data-pass="password123" title="Login as Ananya Reddy (Chatbot User)">
                 <strong>👤 Ananya Reddy</strong>
                 <span class="role-tag user">USER</span>
               </button>
-              <button class="demo-user-btn" data-username="venkat" data-pass="password123">
+              <button class="demo-user-btn" data-username="venkat" data-pass="password123" title="Login as Venkat Kalyan (Chatbot User)">
                 <strong>👤 Venkat Kalyan</strong>
                 <span class="role-tag user">USER</span>
               </button>
             </div>
           </div>
 
-          <div class="auth-tabs">
-            <button class="auth-tab-btn active" id="tabSignInBtn">Sign In</button>
-            <button class="auth-tab-btn" id="tabRegisterBtn">Create Account</button>
-          </div>
-
-          <!-- Sign In Form -->
-          <form id="signInForm" class="auth-form-content">
-            <div class="form-group">
-              <label>Username or Email:</label>
-              <input type="text" id="loginUsername" placeholder="e.g. srinivas or admin" required />
-            </div>
-            <div class="form-group">
-              <label>Password:</label>
-              <input type="password" id="loginPassword" placeholder="••••••••" required />
-            </div>
-            <div id="loginError" class="form-error-msg" style="display: none;"></div>
-            <button type="submit" class="btn-primary btn-block">Sign In</button>
-          </form>
-
-          <!-- Register Form -->
-          <form id="registerForm" class="auth-form-content" style="display: none;">
-            <div class="form-group">
-              <label>Full Username:</label>
-              <input type="text" id="regUsername" placeholder="e.g. kalyan" required />
-            </div>
-            <div class="form-group">
-              <label>Email Address:</label>
-              <input type="email" id="regEmail" placeholder="e.g. kalyan@zyngram.com" required />
-            </div>
-            <div class="form-group">
-              <label>Password:</label>
-              <input type="password" id="regPassword" placeholder="••••••••" required />
-            </div>
-            <div id="regError" class="form-error-msg" style="display: none;"></div>
-            <button type="submit" class="btn-primary btn-block">Register & Sign In</button>
-          </form>
         </div>
       </div>
     </div>
@@ -644,7 +900,7 @@
       </div>
     </div>
 
-    <!-- DOCUMENT INGESTION MODAL -->
+    <!-- DOCUMENT INGESTION MODAL (MANUAL ENTRY) -->
     <div id="addDocModal" class="modal-backdrop" style="display: none;">
       <div class="modal-card modal-lg">
         <div class="modal-header">
@@ -671,6 +927,81 @@
             <textarea id="docContent" rows="8" placeholder="Document sections, headings, bullet points..." required></textarea>
           </div>
           <button type="submit" class="btn-primary">Ingest Document & Index</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- DOCUMENT FILE UPLOAD MODAL (.TXT, .MD, .JSON) -->
+    <div id="uploadDocModal" class="modal-backdrop" style="display: none;">
+      <div class="modal-card modal-lg">
+        <div class="modal-header">
+          <h3>📁 Upload Knowledge Base File</h3>
+          <button class="modal-close" id="closeUploadDocModalBtn">✕</button>
+        </div>
+        <form id="uploadDocForm" class="modal-body">
+          <p class="form-guidance">Select or drop a <code>.md</code>, <code>.txt</code>, or <code>.json</code> knowledge file to ingest and index into the RAG engine.</p>
+          <div class="form-group">
+            <label>Choose File:</label>
+            <input type="file" id="uploadDocFileInput" accept=".md,.txt,.json" required />
+          </div>
+          <div class="form-group">
+            <label>Category (Optional override):</label>
+            <input type="text" id="uploadDocCategory" placeholder="e.g. Policies, Franchise, Services" />
+          </div>
+          <div class="form-group">
+            <label>Preview Content:</label>
+            <textarea id="uploadDocPreview" rows="6" placeholder="File content will appear here after selection..." readonly></textarea>
+          </div>
+          <button type="submit" class="btn-primary" id="submitUploadDocBtn" disabled>
+            <span>🚀</span> Ingest & Index Uploaded File
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <!-- DOCUMENT EDIT MODAL -->
+    <div id="editDocModal" class="modal-backdrop" style="display: none;">
+      <div class="modal-card modal-lg">
+        <div class="modal-header">
+          <h3>✏️ Edit Knowledge Document</h3>
+          <button class="modal-close" id="closeEditDocModalBtn">✕</button>
+        </div>
+        <form id="editDocForm" class="modal-body">
+          <input type="hidden" id="editDocId" />
+          <div class="form-row">
+            <div class="form-group">
+              <label>Document ID:</label>
+              <input type="text" id="editDocIdDisplay" readonly class="input-disabled" />
+            </div>
+            <div class="form-group">
+              <label>Category:</label>
+              <input type="text" id="editDocCategory" required />
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Title:</label>
+            <input type="text" id="editDocTitle" required />
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Version:</label>
+              <input type="text" id="editDocVersion" value="1.0" required />
+            </div>
+            <div class="form-group">
+              <label>Status:</label>
+              <select id="editDocStatus">
+                <option value="APPROVED">APPROVED (Active in RAG)</option>
+                <option value="ACTIVE">ACTIVE (Active in RAG)</option>
+                <option value="DRAFT">DRAFT (Inactive)</option>
+                <option value="ARCHIVED">ARCHIVED (Inactive)</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Markdown / Text Content:</label>
+            <textarea id="editDocContent" rows="8" required></textarea>
+          </div>
+          <button type="submit" class="btn-primary">Update Document & Re-Index</button>
         </form>
       </div>
     </div>

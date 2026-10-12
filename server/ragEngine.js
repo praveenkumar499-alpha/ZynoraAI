@@ -26,11 +26,20 @@ const DOMAIN_VOCABULARY = [
   'zyngram', 'zynora', 'franchise', 'hierarchy', 'physical', 'digital', 'point', 'center', 'hub', 'command',
   'headquarters', 'node', 'zone', 'territory', 'region', 'nation', 'recharge', 'prepaid', 'postpaid',
   'utility', 'utilities', 'electricity', 'water', 'gas', 'telecom', 'airtel', 'jio', 'commission',
-  'referral', 'conduct', 'promotional', 'integrity', 'guidelines', 'ecosystem', 'overview', 'mission',
-  'vision', 'services', 'categories', 'logistics', 'delivery', 'courier', 'employment', 'freelance',
+  'referral', 'conduct', 'promotional', 'integrity', 'guidelines', 'guideline', 'ecosystem', 'overview', 'mission',
+  'vision', 'services', 'service', 'categories', 'category', 'logistics', 'delivery', 'courier', 'employment', 'freelance',
   'governance', 'compliance', 'privacy', 'confidentiality', 'escrow', 'idempotency', 'unmapped',
-  'velocity', 'anomaly', 'dispute', 'settlement', 'ledger', 'auditability', 'air-gapped', 'retrieval'
+  'velocity', 'anomaly', 'dispute', 'settlement', 'ledger', 'auditability', 'air-gapped', 'retrieval',
+  'question', 'questions', 'faq', 'faqs', 'policy', 'policies', 'partner', 'partners', 'customer', 'customers',
+  'structure', 'operation', 'operations', 'approval', 'approved', 'document', 'documents'
 ];
+
+// Recognized valid English & out-of-domain words that must never be altered by autocorrect
+const KNOWN_WORDS = new Set([
+  'private', 'corporate', 'executives', 'executive', 'salary', 'salaries', 'employee', 'employees',
+  'current', 'public', 'direct', 'individual', 'general', 'standard', 'official', 'internal',
+  'external', 'apple', 'google', 'world', 'president', 'price', 'stock', 'weather', 'news', 'cookies', 'cookie', 'bake'
+]);
 
 function levenshteinDistance(s1, s2) {
   const m = s1.length;
@@ -64,6 +73,7 @@ class RagEngine {
     this.isInitialized = false;
     this.servicesMaster = [];
     this.verticalsMaster = [];
+    this.faqsMaster = [];
   }
 
   tokenize(text) {
@@ -134,6 +144,33 @@ class RagEngine {
   }
 
   /**
+   * Loads and structures all approved FAQs from KB005
+   */
+  loadFaqsCatalog() {
+    try {
+      const fs = require('fs');
+      const path = require('path');
+      const kb005Path = path.join(__dirname, '..', 'knowledge_base', 'KB005_zyngram_approved_faqs.md');
+      if (fs.existsSync(kb005Path)) {
+        const content = fs.readFileSync(kb005Path, 'utf8');
+        this.faqsMaster = [];
+
+        const faqRegex = /###\s*Q(\d+):\s*([^\n]+)\n\*\*Answer\*\*:\s*([\s\S]*?)(?=(?:###\s*Q|\n---\s*\n|$))/g;
+        let match;
+        while ((match = faqRegex.exec(content)) !== null) {
+          const id = parseInt(match[1]);
+          const question = match[2].trim();
+          const answer = match[3].trim();
+          this.faqsMaster.push({ id, question, answer });
+        }
+        console.log(`[RAG Engine] Master FAQs Catalog loaded: ${this.faqsMaster.length} approved FAQs.`);
+      }
+    } catch (err) {
+      console.error('[RAG Engine] Error loading master FAQs catalog:', err.message);
+    }
+  }
+
+  /**
    * Builds BM25 search index from all approved/active chunks in SQLite
    */
   loadIndex() {
@@ -188,6 +225,7 @@ class RagEngine {
     this.avgDocLength = this.docCount > 0 ? (totalTokens / this.docCount) : 0;
     this.isInitialized = true;
     this.loadServicesCatalog();
+    this.loadFaqsCatalog();
     console.log(`[RAG Engine] BM25 Index initialized: ${this.docCount} approved chunks indexed (avg doc len: ${this.avgDocLength.toFixed(1)} tokens, vocabulary: ${this.vocabulary.size} words).`);
   }
 
@@ -200,19 +238,49 @@ class RagEngine {
 
     // Explicit dictionary of common typos to approved domain terminology
     const TYPO_MAP = {
+      'servives': 'services',
+      'servise': 'service',
+      'servises': 'services',
+      'serivces': 'services',
+      'srevices': 'services',
+      'srevice': 'service',
+      'srvices': 'services',
+      'srvice': 'service',
+      'quations': 'questions',
+      'quation': 'question',
+      'quasitions': 'questions',
+      'quasition': 'question',
+      'qustions': 'questions',
+      'qustion': 'question',
+      'quesions': 'questions',
+      'quesion': 'question',
+      'questons': 'questions',
+      'queston': 'question',
+      'qwestions': 'questions',
+      'qweston': 'question',
+      'catagory': 'category',
+      'catagories': 'categories',
+      'categry': 'category',
+      'categries': 'categories',
+      'fanchise': 'franchise',
       'franchize': 'franchise',
       'franchiz': 'franchise',
+      'franchse': 'franchise',
       'heirarchy': 'hierarchy',
+      'hirarchy': 'hierarchy',
       'hierarcy': 'hierarchy',
       'hierachy': 'hierarchy',
+      'herarchy': 'hierarchy',
       'phisical': 'physical',
       'fisical': 'physical',
       'comission': 'commission',
       'commison': 'commission',
+      'comision': 'commission',
       'teritory': 'territory',
       'territori': 'territory',
       'utilty': 'utility',
       'utiliti': 'utility',
+      'utilties': 'utilities',
       'electrisity': 'electricity',
       'electrcity': 'electricity',
       'recharg': 'recharge',
@@ -223,10 +291,18 @@ class RagEngine {
       'zinora': 'zynora',
       'znora': 'zynora',
       'complience': 'compliance',
+      'complianse': 'compliance',
       'promtional': 'promotional',
+      'promotinal': 'promotional',
       'anomoly': 'anomaly',
       'idempotant': 'idempotent',
-      'idempotentcy': 'idempotency'
+      'idempotentcy': 'idempotency',
+      'pollicy': 'policy',
+      'polices': 'policies',
+      'polisy': 'policy',
+      'guidelins': 'guidelines',
+      'guidline': 'guideline',
+      'guidlines': 'guidelines'
     };
 
     const words = query.split(/\s+/);
@@ -235,7 +311,7 @@ class RagEngine {
 
     const correctedWords = words.map(rawWord => {
       const cleanWord = rawWord.toLowerCase().replace(/[^a-z]/g, '');
-      if (cleanWord.length < 4 || /^\d+$/.test(rawWord)) {
+      if (cleanWord.length < 4 || /^\d+$/.test(rawWord) || KNOWN_WORDS.has(cleanWord)) {
         return rawWord;
       }
 
@@ -247,16 +323,31 @@ class RagEngine {
         return rawWord.replace(new RegExp(cleanWord, 'i'), target);
       }
 
-      // Check fuzzy distance against curated domain vocabulary (alphabetical only)
+      // Check fuzzy distance against curated domain vocabulary with adaptive threshold
+      let bestMatch = null;
+      let minDistance = 99;
+
       for (const target of DOMAIN_VOCABULARY) {
-        if (cleanWord.length >= 6 && Math.abs(target.length - cleanWord.length) <= 1) {
+        if (cleanWord === target) {
+          bestMatch = null;
+          break; // exact match already
+        }
+        const lenDiff = Math.abs(target.length - cleanWord.length);
+        const maxDist = cleanWord.length >= 7 ? 2 : 1;
+
+        if (lenDiff <= maxDist) {
           const dist = levenshteinDistance(cleanWord, target);
-          if (dist === 1 && cleanWord !== target) {
-            autoCorrected = true;
-            corrections.push({ original: rawWord, corrected: target });
-            return rawWord.replace(new RegExp(cleanWord, 'i'), target);
+          if (dist <= maxDist && dist < minDistance) {
+            minDistance = dist;
+            bestMatch = target;
           }
         }
+      }
+
+      if (bestMatch) {
+        autoCorrected = true;
+        corrections.push({ original: rawWord, corrected: bestMatch });
+        return rawWord.replace(new RegExp(cleanWord, 'i'), bestMatch);
       }
 
       return rawWord;
@@ -642,10 +733,11 @@ class RagEngine {
 
     const services = this.servicesMaster;
     const verticals = this.verticalsMaster;
+    const searchTarget = (normalizedQuery || qLower || trimmed || '').toLowerCase();
 
     // A. Why unable to read 278 individual services / questions about 278 individual services capability
-    if ((qLower.includes('unable') || qLower.includes('why') || qLower.includes('cannot') || qLower.includes('cant') || qLower.includes('how many')) && 
-        (qLower.includes('278') || (qLower.includes('individual') && (qLower.includes('service') || qLower.includes('services'))))) {
+    if ((searchTarget.includes('unable') || searchTarget.includes('why') || searchTarget.includes('cannot') || searchTarget.includes('cant') || searchTarget.includes('how many')) && 
+        (searchTarget.includes('278') || (searchTarget.includes('individual') && (searchTarget.includes('service') || searchTarget.includes('services'))))) {
       const vertList = verticals.map(v => `${v.id}. **${v.name}** (Services #${v.startId}–#${v.endId} • ${v.count} services)`).join('\n');
       return {
         answer: `Zyngram officially features **278 approved service categories** organized across **26 distinct industry verticals** (documented in KB003). I have full indexed access to every single one of the 278 individual services.\n\n### The 26 Industry Verticals (278 Total Services):\n${vertList}\n\n💡 **You can query Zynora for:**\n• Any service count (e.g. *"100 services"*, *"50 services"*, *"20 services"*, *"10 services"*)\n• Any individual service by ID (e.g. *"service #100"*, *"service #44"*, *"service #278"*)\n• Any vertical breakdown (e.g. *"Healthcare services"*, *"Self-Earning Activities"*)`,
@@ -673,8 +765,8 @@ class RagEngine {
     }
 
     // B. Individual Service Lookup by ID: e.g. "service 100", "service #44", "what is service 50", "#278"
-    const singleIdMatch = qLower.match(/\bservice\s*(?:#|no\.?|number)?\s*(\d{1,3})\b/i) || qLower.match(/^#(\d{1,3})$/);
-    if (singleIdMatch && !qLower.includes('list') && !qLower.includes('show') && !qLower.includes('give') && !qLower.includes('top') && !qLower.includes('all')) {
+    const singleIdMatch = searchTarget.match(/\bservice\s*(?:#|no\.?|number)?\s*(\d{1,3})\b/i) || searchTarget.match(/^#(\d{1,3})$/);
+    if (singleIdMatch && !searchTarget.includes('list') && !searchTarget.includes('show') && !searchTarget.includes('give') && !searchTarget.includes('top') && !searchTarget.includes('all')) {
       const sId = parseInt(singleIdMatch[1]);
       if (sId >= 1 && sId <= 278) {
         const found = services.find(s => s.id === sId);
@@ -707,7 +799,7 @@ class RagEngine {
     }
 
     // C. Vertical listing: "what are the 26 verticals", "list verticals", "all verticals"
-    if ((qLower.includes('vertical') || qLower.includes('verticals')) && (qLower.includes('list') || qLower.includes('all') || qLower.includes('26') || qLower.includes('what are') || qLower.includes('show'))) {
+    if ((searchTarget.includes('vertical') || searchTarget.includes('verticals')) && (searchTarget.includes('list') || searchTarget.includes('all') || searchTarget.includes('26') || searchTarget.includes('what are') || searchTarget.includes('show'))) {
       const vertList = verticals.map(v => `${v.id}. **${v.name}** (Services #${v.startId}–#${v.endId} • ${v.count} services)`).join('\n');
       return {
         answer: `The 278 approved Zyngram services are organized across 26 distinct industry verticals:\n\n${vertList}`,
@@ -735,11 +827,11 @@ class RagEngine {
     }
 
     // D. Count-based request: e.g. "100 services", "50 services", "list of 100 services", "20 services", "10 services", "all 278 services"
-    const countMatch = qLower.match(/\b(\d{1,3})\s+services?\b/i) || 
-                       qLower.match(/(?:list|show|give|name|tell)(?:\s+me)?(?:\s+of)?(?:\s+the)?\s+(\d{1,3})\s+services?/i) ||
-                       qLower.match(/\bservices?\s*(?:list|catalog)?\s*(?:of\s+)?(\d{1,3})\b/i);
+    const countMatch = searchTarget.match(/\b(\d{1,3})\s+services?\b/i) || 
+                       searchTarget.match(/(?:list|show|give|name|tell)(?:\s+me)?(?:\s+of)?(?:\s+the)?\s+(\d{1,3})\s+services?/i) ||
+                       searchTarget.match(/\bservices?\s*(?:list|catalog)?\s*(?:of\s+)?(\d{1,3})\b/i);
 
-    const isAllServices = qLower.includes('all 278') || qLower.includes('278 services') || qLower.includes('all services') || qLower.includes('list all services') || qLower.includes('full services list');
+    const isAllServices = searchTarget.includes('all 278') || searchTarget.includes('278 services') || searchTarget.includes('all services') || searchTarget.includes('list all services') || searchTarget.includes('full services list');
 
     if (countMatch || isAllServices) {
       let count = countMatch ? parseInt(countMatch[1]) : 278;
@@ -777,6 +869,102 @@ class RagEngine {
             section: "278 Approved Services Taxonomy",
             version: "Version 1.0",
             source: "Zyngram Service Taxonomy & Operations Manual 2026",
+            score: 38.0
+          }
+        ],
+        latencyMs: Date.now() - startTime,
+        injectionDetected: false,
+        autoCorrected: spelling.autoCorrected,
+        originalQuery: trimmed,
+        correctedQuery: normalizedQuery,
+        isContextual: false
+      };
+    }
+
+    return null;
+  }
+
+  /**
+   * Comprehensive FAQs Catalog Query Handler (Handles "10 questions", "10 faqs", "sample questions", etc.)
+   */
+  handleFaqCatalogQuery(rawQuery, qLower, trimmed, normalizedQuery, spelling, startTime) {
+    if (!this.faqsMaster || this.faqsMaster.length === 0) {
+      this.loadFaqsCatalog();
+    }
+
+    const faqs = this.faqsMaster;
+    if (!faqs || faqs.length === 0) return null;
+
+    const searchTarget = (normalizedQuery || qLower || trimmed || '').toLowerCase();
+
+    // A. Specific FAQ lookup: e.g. "Q4", "FAQ 4", "question 10", "what is question 5"
+    const singleFaqMatch = searchTarget.match(/\b(?:faq|question|q)\s*#?\s*(\d{1,2})\b/i);
+    if (singleFaqMatch && !searchTarget.includes('list') && !searchTarget.includes('show') && !searchTarget.includes('give') && !searchTarget.includes('all')) {
+      const qNum = parseInt(singleFaqMatch[1]);
+      const found = faqs.find(f => f.id === qNum);
+      if (found) {
+        return {
+          answer: `### Q${found.id}: ${found.question}\n\n**Official Approved Answer**:\n${found.answer}`,
+          grounded: true,
+          confidence: 'HIGH',
+          relevanceScore: 1.0,
+          sources: [
+            {
+              id: "KB005",
+              title: "Zyngram Approved FAQs & Comprehensive Operational Guidelines",
+              category: "FAQ",
+              section: `Q${found.id}: ${found.question}`,
+              version: "Version 2.0",
+              source: "Zyngram Customer Support & Franchise Master Handbook 2026",
+              score: 40.0
+            }
+          ],
+          latencyMs: Date.now() - startTime,
+          injectionDetected: false,
+          autoCorrected: spelling.autoCorrected,
+          originalQuery: trimmed,
+          correctedQuery: normalizedQuery,
+          isContextual: false
+        };
+      }
+    }
+
+    // B. Count-based or general questions request: e.g. "10 questions", "10 faqs", "list 10 questions", "approved faqs"
+    const countMatch = searchTarget.match(/\b(\d{1,2})\s+(?:questions?|faqs?|queries)\b/i) ||
+                       searchTarget.match(/(?:list|show|give|name|tell)(?:\s+me)?(?:\s+of)?(?:\s+the)?\s+(\d{1,2})\s+(?:questions?|faqs?)/i);
+    const isFaqListing = searchTarget.includes('frequently asked questions') || 
+                         searchTarget.includes('approved faqs') || 
+                         searchTarget.includes('list faqs') || 
+                         searchTarget.includes('sample questions') || 
+                         searchTarget.includes('common questions') || 
+                         searchTarget.includes('all questions') ||
+                         searchTarget.includes('all faqs');
+
+    if (countMatch || isFaqListing) {
+      let count = countMatch ? parseInt(countMatch[1]) : 10;
+      if (count > faqs.length) count = faqs.length;
+      if (count <= 0) count = 5;
+
+      const selected = faqs.slice(0, count);
+      let text = `Zyngram maintains **26 official approved FAQs** across platform architecture, services, franchise networks, and compliance policies (documented in KB005). Here are ${count} approved frequently asked questions:\n\n`;
+
+      for (const f of selected) {
+        text += `• **Q${f.id}: ${f.question}**\n  ${f.answer}\n\n`;
+      }
+
+      return {
+        answer: text.trim(),
+        grounded: true,
+        confidence: 'HIGH',
+        relevanceScore: 1.0,
+        sources: [
+          {
+            id: "KB005",
+            title: "Zyngram Approved FAQs & Comprehensive Operational Guidelines",
+            category: "FAQ",
+            section: "Zyngram Approved Customer & Operator FAQs",
+            version: "Version 2.0",
+            source: "Zyngram Customer Support & Franchise Master Handbook 2026",
             score: 38.0
           }
         ],
@@ -869,10 +1057,18 @@ class RagEngine {
       };
     }
 
+    const normLower = normalizedQuery.toLowerCase();
+
     // 2b. Handle Master Services Catalog & Dynamic Count-Based Queries
-    const serviceCatalogResponse = this.handleServiceCatalogQuery(trimmed, qLower, trimmed, normalizedQuery, spelling, startTime);
+    const serviceCatalogResponse = this.handleServiceCatalogQuery(trimmed, normLower, trimmed, normalizedQuery, spelling, startTime);
     if (serviceCatalogResponse) {
       return serviceCatalogResponse;
+    }
+
+    // 2c. Handle Master FAQs Catalog Queries (e.g. "10 questions", "10 faqs", "sample questions")
+    const faqCatalogResponse = this.handleFaqCatalogQuery(trimmed, normLower, trimmed, normalizedQuery, spelling, startTime);
+    if (faqCatalogResponse) {
+      return faqCatalogResponse;
     }
 
     // 3. Prompt Injection Defense

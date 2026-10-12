@@ -36,12 +36,10 @@ if ($localIp) {
     Write-Host "     (No password needed - instant direct access)"
     Write-Host ""
 }
-if ($publicIp) {
-    Write-Host "  3. WORLDWIDE PUBLIC LINK (Any phone on Cellular Data / Anywhere):"
-    Write-Host "     Tunnel Password / Endpoint IP: $publicIp"
-    Write-Host "     (Enter this IP when prompted on the loca.lt page)"
-    Write-Host ""
-}
+Write-Host "  3. WORLDWIDE PUBLIC ACCESS (Any phone / PC anywhere in the world):" -ForegroundColor Green
+Write-Host "     Direct HTTPS Cloudflare link will generate below." -ForegroundColor White
+Write-Host "     (No password or registration required - instant direct access worldwide)" -ForegroundColor DarkGray
+Write-Host ""
 Write-Host "========================================================" -ForegroundColor Cyan
 Write-Host "Starting background server and tunnel..." -ForegroundColor Yellow
 Write-Host ""

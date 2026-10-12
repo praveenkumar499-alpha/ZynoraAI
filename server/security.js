@@ -82,6 +82,7 @@ function createSession(user) {
   activeSessions.set(token, {
     userId: user.id,
     username: user.username,
+    email: user.email || '',
     role: user.role,
     created: Date.now()
   });
@@ -98,6 +99,15 @@ function destroySession(token) {
 }
 
 /**
+ * Validate email format
+ */
+function validateEmail(email) {
+  if (!email || typeof email !== 'string') return false;
+  const re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  return re.test(email.trim().toLowerCase());
+}
+
+/**
  * Rate Limiter (Task 7: Excessive Request Protection)
  * Sliding window: 80 requests per minute per IP
  */
@@ -106,7 +116,7 @@ const RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const RATE_LIMIT_MAX = 80;
 
 function rateLimitMiddleware(req, res, next) {
-  const ip = req.ip || req.connection.remoteAddress || '127.0.0.1';
+  const ip = req.ip || req.connection?.remoteAddress || '127.0.0.1';
   const now = Date.now();
   
   if (!requestBuckets.has(ip)) {
@@ -153,6 +163,7 @@ function authMiddleware(req, res, next) {
       resolvedUser = {
         id: sess.userId,
         username: sess.username,
+        email: sess.email || '',
         role: sess.role,
         token
       };
@@ -160,19 +171,21 @@ function authMiddleware(req, res, next) {
       resolvedUser = {
         id: 'usr_praveen',
         username: 'praveen',
+        email: 'praveen@zyngram.com',
         role: 'ADMIN',
         token: ADMIN_TOKEN
       };
     }
   }
 
-  // Fallback to explicit header if token not sent, or default to guest Srinivas
+  // Fallback to explicit header if token not sent
   if (!resolvedUser && userHeader) {
-    const row = db.prepare('SELECT id, username, role FROM users WHERE username = ? OR id = ?').get(userHeader, userHeader);
+    const row = db.prepare('SELECT id, username, email, role FROM users WHERE username = ? OR id = ?').get(userHeader, userHeader);
     if (row) {
       resolvedUser = {
         id: row.id,
         username: row.username,
+        email: row.email,
         role: row.role,
         token: null
       };
@@ -184,12 +197,25 @@ function authMiddleware(req, res, next) {
     resolvedUser = {
       id: 'usr_srinivas',
       username: 'srinivas',
+      email: 'srinivas@zyngram.com',
       role: 'USER',
       token: null
     };
   }
 
   req.user = resolvedUser;
+  next();
+}
+
+/**
+ * Enforces logged-in user authorization
+ */
+function requireAuth(req, res, next) {
+  if (!req.user || req.user.role === 'GUEST' || req.user.id === 'ANONYMOUS') {
+    return res.status(401).json({
+      error: 'Unauthorized: Please sign in to access this resource.'
+    });
+  }
   next();
 }
 
@@ -244,8 +270,10 @@ module.exports = {
   detectPromptInjection,
   createSession,
   destroySession,
+  validateEmail,
   rateLimitMiddleware,
   authMiddleware,
+  requireAuth,
   requireAdmin,
   checkConversationAccess
 };

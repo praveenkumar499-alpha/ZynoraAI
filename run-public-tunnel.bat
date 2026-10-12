@@ -29,12 +29,10 @@ echo      http://%LOCAL_IP%:4000
 echo      (No password needed - instant direct access)
 echo.
 )
-if defined PUBLIC_IP (
-echo   3. WORLDWIDE PUBLIC LINK (Any phone on Cellular Data / Anywhere):
-echo      Tunnel Password / Endpoint IP: %PUBLIC_IP%
-echo      (Enter this IP when prompted on the loca.lt page)
+echo   3. WORLDWIDE PUBLIC ACCESS (Any phone / PC anywhere in the world):
+echo      Direct HTTPS Cloudflare link will generate below.
+echo      No password or registration required - instant direct access worldwide!
 echo.
-)
 echo ========================================================
 echo Starting background server and tunnel...
 echo.
